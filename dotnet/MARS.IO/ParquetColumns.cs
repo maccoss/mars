@@ -97,6 +97,10 @@ internal static class ParquetColumns
         long l => l,
         short s => s,
         byte b => b,
+        sbyte sb => sb,
+        ushort us => us,
+        uint ui => ui,
+        ulong ul => ul,
         decimal m => (double)m,
         bool flag => flag ? 1 : 0,
         string text => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed)

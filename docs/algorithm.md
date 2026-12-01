@@ -123,6 +123,16 @@ reduction in MAD while learning a +0.15 Th correction where the truth was -0.75.
 
 So before matching a run, MARS finds the coarse offset and centres the window there:
 
+0. **Sample.** Spectra are read from the head of the run until 20,000 fragment targets
+   have been collected, a target being one library fragment in one spectrum with a peak
+   near it. That is sound only while the RT windows keep out every peptide that has not
+   eluted yet, so where any library entry has an RT window, entries without one are left
+   out of the sample, and spectra before the earliest window are passed over. Without
+   this, an unwindowed entry - a DIA-NN decoy, for instance - is tried in every spectrum,
+   and before anything elutes it is the only thing that yields targets: on a three-run
+   Stellar cohort the whole sample came from the first 0.3 to 1.2 minutes, before the
+   earliest library peptide at 1.6, and the scan answered -0.37, -1.21 and -1.18 Th for
+   replicates that DIA-NN put within 0.1 Th.
 1. **Shift scan.** Over a 0.01 Th grid spanning +/-1.3 Th, the shift that puts the most
    library fragments within 0.15 Th of a peak. Ties go to the middle of the longest run of
    tied shifts, and so downwards - the M+1 is always the higher of a tied pair, so the
@@ -136,7 +146,16 @@ So before matching a run, MARS finds the coarse offset and centres the window th
 3. **Refinement.** The median offset of the peaks the scan found, which answers past the
    grid's resolution and past the flat top that a hit tolerance wider than the error
    creates.
-4. **Gate.** The shift is applied only when it exceeds half the matching tolerance.
+4. **Contrast.** The scan always has a maximum, so the count at the answer is compared
+   with the count one 13C spacing below it. Nothing of the fragment sits there - there is
+   no M-1 - so that count is the background unrelated peaks produce. A fragment population
+   clears it easily; the highest point of noise does not, because unrelated peptide peaks
+   fall on the same nominal-mass lattice at every whole-Th offset. Below 1.5 times the
+   background the anchor reports no clear offset and the run is matched unshifted, with a
+   warning. It is checked after the step-down, so an answer that began on the M+1 is
+   judged from the M+0 it stepped to; the sample reaches a further isotope spacing below
+   the scan range so the count is there to compare against.
+5. **Gate.** The shift is applied only when it exceeds half the matching tolerance.
    Below that the monoisotopic peak is already inside the window, and shifting would move
    the window for no gain on every well-calibrated run.
 

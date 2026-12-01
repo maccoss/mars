@@ -372,7 +372,7 @@ failure.
 |---|---|---|
 | `--mzml`, `--mzml-dir` | - | Input files, a glob, or a directory |
 | `--prism-report` | - | Skyline PRISM report, `.csv` or `.parquet` (recommended library source). `--prism-csv` still works |
-| `--library` | - | `.blib`, DIA-NN `report-lib.parquet`, or a Skyline PRISM report |
+| `--library` | - | `.blib`, DIA-NN library parquet (whatever `--out-lib` named it, e.g. `lib.parquet` or `report-lib.parquet`), or a Skyline PRISM report |
 | `--diann-report` | beside the library | DIA-NN `report.parquet`, for RT windows |
 | `--tolerance` | 0.3 Th | Matching tolerance; use `--tolerance-ppm` for Orbitrap/Astral |
 | `--min-intensity` | 500 | Minimum peak intensity usable as a training row |

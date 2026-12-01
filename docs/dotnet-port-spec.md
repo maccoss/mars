@@ -516,7 +516,9 @@ delta_mz = observed_mz - fragment.mz      # matching.py
   constraints that decide which peptides a spectrum is even compared against.
 - **Fragment ion types:** whatever the library supplies. A Skyline PRISM report
   contributes every transition except rows whose `Fragment Ion` is literally
-  `precursor`. A DIA-NN library contributes every row of `report-lib.parquet`.
+  `precursor`. A DIA-NN library contributes every row of its library parquet except decoys
+  and precursors the report does not identify in the runs being processed (see
+  `docs/spectral-libraries.md`).
 - **Outlier trimming:** none. The matching tolerance is the only filter, so the label
   is bounded by construction to ±tolerance (±0.3 Th by default, or ±ppm when
   `--tolerance-ppm` is set). `filter_matches` exists in the Python source but the

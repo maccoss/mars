@@ -19,6 +19,12 @@ public enum AnchorOutcome
 
     /// <summary>A shift large enough to matter was found and will be applied.</summary>
     Applied,
+
+    /// <summary>
+    /// The best shift the scan found did not stand clear of the background, so no shift is
+    /// applied. See <see cref="AnchorOptions.MinContrast"/>.
+    /// </summary>
+    NoClearOffset,
 }
 
 /// <summary>Tuning for <see cref="MonoisotopicAnchor"/>. The defaults are for ion-trap peaks.</summary>
@@ -82,6 +88,30 @@ public sealed class AnchorOptions
 
     /// <summary>Targets of a charge needed before the step-down check will trust that charge.</summary>
     public int MinStepDownTargets { get; set; } = 200;
+
+    /// <summary>
+    /// Least ratio of targets hit at the answer to targets hit one 13C spacing below it for
+    /// the answer to count as a fragment population rather than the highest point of noise.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The scan always returns its maximum, and a maximum always exists, so the count alone
+    /// cannot say whether there was anything to find. What sits one isotope spacing below a
+    /// monoisotopic peak is not part of the fragment - there is no M-1 - so the count there
+    /// is what unrelated peaks produce at that distance, which is the background. A real
+    /// answer clears it by a wide margin, because most of its targets hit on the fragment
+    /// itself. An answer drawn from noise does not, because unrelated peptide peaks fall on
+    /// the same nominal-mass lattice at every whole-Th offset: on a Stellar cohort whose
+    /// anchor sample was taken entirely from spectra before any library peptide eluted, 30%
+    /// of targets hit at the chosen shift - no more than anywhere else on the lattice.
+    /// </para>
+    /// <para>
+    /// The comparison is one spacing below rather than above because above is the M+1,
+    /// which is part of the fragment and can rival the M+0. It is made after the step-down
+    /// check, so an answer that started on the M+1 is judged from the M+0 it stepped to.
+    /// </para>
+    /// </remarks>
+    public double MinContrast { get; set; } = 1.5;
 }
 
 /// <summary>What the anchor found in one run.</summary>
@@ -104,6 +134,20 @@ public sealed class AnchorResult
     public int TargetsHit { get; init; }
 
     public int SpectraExamined { get; init; }
+
+    /// <summary>
+    /// Targets hit at the answer over targets hit one 13C spacing below it; infinity when
+    /// nothing hit below; NaN when the window below was never sampled, which counts as no
+    /// clear offset. See <see cref="AnchorOptions.MinContrast"/>.
+    /// </summary>
+    public double Contrast { get; init; } = double.NaN;
+
+    /// <summary>
+    /// Library entries left out of the sample because they carry no RT window while others
+    /// do. Such an entry is tried against every spectrum, including the ones before anything
+    /// elutes, so whatever it hits there is noise.
+    /// </summary>
+    public int EntriesWithoutRtWindowSkipped { get; init; }
 
     public AnchorOutcome Outcome { get; init; }
 
@@ -192,6 +236,7 @@ public static class MonoisotopicAnchor
                 Outcome = AnchorOutcome.TooFewTargets,
                 Targets = sample.TargetCount,
                 SpectraExamined = sample.SpectraExamined,
+                EntriesWithoutRtWindowSkipped = sample.EntriesWithoutRtWindowSkipped,
             };
         }
 
@@ -202,6 +247,12 @@ public static class MonoisotopicAnchor
         while (steps < options.MaxIsotopeSteps &&
                ShouldStepDown(sample, shift, options, out double spacing, out int charge))
         {
+            // Never below the range the scan searched. An offset past MaxShiftTh is one the
+            // anchor has already declared out of scope, and below it the sample no longer
+            // holds the peaks the contrast test needs one spacing further down - so a step
+            // there could only be confirmed by the absence of evidence.
+            if (shift - spacing < -options.MaxShiftTh) break;
+
             shift -= spacing;
             steps++;
             stepCharge = charge;
@@ -210,18 +261,28 @@ public static class MonoisotopicAnchor
         shift = Refine(sample, shift, options);
 
         int hits = CountTargetsHit(sample, shift, options.HitToleranceTh);
-        bool apply = Math.Abs(shift) > options.MinShiftFraction * matchOptions.MzToleranceTh;
+        double contrast = Contrast(sample, shift, hits, options);
+
+        AnchorOutcome outcome;
+        if (!(contrast >= options.MinContrast))
+            outcome = AnchorOutcome.NoClearOffset;
+        else if (Math.Abs(shift) > options.MinShiftFraction * matchOptions.MzToleranceTh)
+            outcome = AnchorOutcome.Applied;
+        else
+            outcome = AnchorOutcome.WithinTolerance;
 
         return new AnchorResult
         {
-            ShiftTh = apply ? shift : 0,
+            ShiftTh = outcome == AnchorOutcome.Applied ? shift : 0,
             ScannedShiftTh = shift,
             IsotopeSteps = steps,
             StepDownCharge = stepCharge,
             Targets = sample.TargetCount,
             TargetsHit = hits,
             SpectraExamined = sample.SpectraExamined,
-            Outcome = apply ? AnchorOutcome.Applied : AnchorOutcome.WithinTolerance,
+            Contrast = contrast,
+            EntriesWithoutRtWindowSkipped = sample.EntriesWithoutRtWindowSkipped,
+            Outcome = outcome,
         };
     }
 
@@ -247,6 +308,11 @@ public static class MonoisotopicAnchor
 
         public int SpectraExamined;
 
+        public int EntriesWithoutRtWindowSkipped;
+
+        /// <summary>How far below each target peaks were collected, in Th; positive.</summary>
+        public double ReachBelow = double.PositiveInfinity;
+
         public int TargetCount => TargetStart.Count - 1;
     }
 
@@ -258,10 +324,46 @@ public static class MonoisotopicAnchor
         var sortedPrecursorMz = new double[order.Length];
         for (int i = 0; i < order.Length; i++) sortedPrecursorMz[i] = library.PrecursorMz[order[i]];
 
-        double reach = options.MaxShiftTh + options.HitToleranceTh;
+        // The sample is taken from the head of the run, which is only sound while the RT
+        // windows keep out every peptide that has not eluted yet. An entry with no window is
+        // tried in every spectrum, so in a library where the others have one it is the only
+        // thing the head of the run can yield a target for - and before anything elutes,
+        // every target it yields is noise. On a Stellar cohort with a DIA-NN library, its
+        // 2,079 decoys and 692 unreported targets had no window, and the whole anchor sample
+        // came from the first 0.3 to 1.2 minutes of each run, before the earliest library
+        // peptide at 1.6. So where any entry has a window, entries without one are left out,
+        // and spectra before the earliest window are passed over without counting against
+        // MaxSpectra: there is nothing in them to sample.
+        bool requireRtWindow = false;
+        double earliestRt = double.PositiveInfinity;
+        int withoutWindow = 0;
+        for (int e = 0; e < library.EntryCount; e++)
+        {
+            if (double.IsNaN(library.RtStart[e]) || double.IsNaN(library.RtEnd[e]))
+            {
+                withoutWindow++;
+                continue;
+            }
+
+            requireRtWindow = true;
+            earliestRt = Math.Min(earliestRt, library.RtStart[e]);
+        }
+
+        if (requireRtWindow) sample.EntriesWithoutRtWindowSkipped = withoutWindow;
+
+        // Below the target the reach runs a further isotope spacing, so that the step-down
+        // check and the contrast test, which both look one spacing below the answer, see
+        // peaks there for any answer the anchor can return. Its lowest answer is the bottom
+        // of the scan less the hit tolerance Refine may move it by, so the reach covers a
+        // spacing and a hit tolerance below that.
+        double reachAbove = options.MaxShiftTh + options.HitToleranceTh;
+        double reachBelow = reachAbove + options.HitToleranceTh + Carbon13Spacing;
+        sample.ReachBelow = reachBelow;
 
         foreach (SpectrumRecord spectrum in source.ReadSpectra(msLevel: 2))
         {
+            if (requireRtWindow && spectrum.RetentionTime < earliestRt) continue;
+
             sample.SpectraExamined++;
 
             if (sample.SpectraExamined >= options.MaxSpectra) break;
@@ -289,8 +391,11 @@ public static class MonoisotopicAnchor
 
                 double rtStart = library.RtStart[entry];
                 double rtEnd = library.RtEnd[entry];
-                if (!double.IsNaN(rtStart) && !double.IsNaN(rtEnd) &&
-                    (spectrum.RetentionTime < rtStart || spectrum.RetentionTime > rtEnd))
+                if (double.IsNaN(rtStart) || double.IsNaN(rtEnd))
+                {
+                    if (requireRtWindow) continue;
+                }
+                else if (spectrum.RetentionTime < rtStart || spectrum.RetentionTime > rtEnd)
                 {
                     continue;
                 }
@@ -301,8 +406,8 @@ public static class MonoisotopicAnchor
                     double expected = library.FragmentMz[f];
                     if (expected <= 0) continue;
 
-                    int lo = PeakSearch.LowerBound(mz, expected - reach);
-                    int hi = PeakSearch.UpperBound(mz, expected + reach);
+                    int lo = PeakSearch.LowerBound(mz, expected - reachBelow);
+                    int hi = PeakSearch.UpperBound(mz, expected + reachAbove);
                     if (lo >= hi) continue;
 
                     int before = sample.Offset.Count;
@@ -313,6 +418,11 @@ public static class MonoisotopicAnchor
                         sample.Intensity.Add((float)intensity[i]);
                     }
 
+                    // Kept even when its only peak lies in the extension below the scan's
+                    // reach. Such a target can never hit at a scanned shift, but it can hit
+                    // one spacing below one, which is where the contrast test counts the
+                    // background - and leaving it out would undercount the background
+                    // exactly there and let sparse noise through.
                     if (sample.Offset.Count == before) continue;
 
                     sample.TargetStart.Add(before);
@@ -433,6 +543,22 @@ public static class MonoisotopicAnchor
     }
 
     /// <summary>
+    /// Targets hit at <paramref name="shift"/> over targets hit one 13C spacing below it.
+    /// Infinity when nothing hit below but something hit at the shift; zero when nothing hit;
+    /// NaN when the window below lies outside the peaks the sample collected, so that the
+    /// background was never measured and must not be read as zero.
+    /// </summary>
+    internal static double Contrast(Sample sample, double shift, int hits, AnchorOptions options)
+    {
+        double background = shift - Carbon13Spacing;
+        if (background - options.HitToleranceTh < -sample.ReachBelow - 1e-9) return double.NaN;
+
+        int below = CountTargetsHit(sample, background, options.HitToleranceTh);
+        if (below > 0) return (double)hits / below;
+        return hits > 0 ? double.PositiveInfinity : 0;
+    }
+
+    /// <summary>
     /// True when the shift looks like it landed on the M+1: most fragments that hit at the
     /// shift show a larger peak one isotope spacing below it.
     /// </summary>
@@ -502,6 +628,14 @@ public static class MonoisotopicAnchor
         AnchorOutcome.WithinTolerance =>
             $"  m/z anchor: offset {result.ScannedShiftTh:+0.000;-0.000} Th, inside half of the " +
             $"{options.MzToleranceTh:0.###} Th window; matching unchanged",
+        AnchorOutcome.NoClearOffset =>
+            $"  m/z anchor: best offset {result.ScannedShiftTh:+0.000;-0.000} Th hit " +
+            $"{result.TargetsHit:N0} of {result.Targets:N0} fragment targets in " +
+            $"{result.SpectraExamined:N0} spectra, " +
+            (double.IsNaN(result.Contrast)
+                ? "and the background one isotope below it lies outside what was sampled"
+                : $"only {FormatContrast(result.Contrast)}x the count one isotope below it") +
+            "; no clear offset, matching unchanged",
         _ =>
             $"  m/z anchor: offset {result.ScannedShiftTh:+0.000;-0.000} Th" +
             (result.IsotopeSteps > 0
@@ -509,6 +643,10 @@ public static class MonoisotopicAnchor
                   $"from the {result.StepDownCharge}+ spacing)"
                 : string.Empty) +
             $"; centring the window there, {result.TargetsHit:N0} of {result.Targets:N0} fragment " +
-            $"targets hit in {result.SpectraExamined:N0} spectra",
+            $"targets hit in {result.SpectraExamined:N0} spectra, {FormatContrast(result.Contrast)}x " +
+            "the count one isotope below",
     };
+
+    private static string FormatContrast(double contrast) =>
+        double.IsPositiveInfinity(contrast) ? "inf" : contrast.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
 }

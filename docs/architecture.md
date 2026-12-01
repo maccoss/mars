@@ -133,7 +133,7 @@ Three formats, one output type:
 |---|---|---|
 | `PrismCsvLibraryReader` | Skyline transition report | Streams; the reference report is 16.1 GB |
 | `BlibLibraryReader` | BiblioSpec `.blib` | Via the managed SQLite reader |
-| `DiannParquetLibraryReader` | DIA-NN `report-lib.parquet` | Needs `report.parquet` for RT |
+| `DiannParquetLibraryReader` | DIA-NN library parquet (whatever `--out-lib` named it, e.g. `lib.parquet` or `report-lib.parquet`) | Needs `report.parquet` for RT |
 
 They differ in more than format - they differ in whether their m/z values are theoretical at
 all, which is the single most important thing about a MARS library. See

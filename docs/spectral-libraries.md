@@ -10,7 +10,7 @@ Four sources are supported, and they differ in how well they satisfy that requir
 | Source | Option | m/z quality | Notes |
 |---|---|---|---|
 | Skyline PRISM report | `--prism-report` | Theoretical | Recommended. `.csv` or `.parquet`. Carries per-replicate RT windows. |
-| DIA-NN library | `--library report-lib.parquet` | Theoretical | Needs `report.parquet` for RT windows. |
+| DIA-NN library | `--library lib.parquet` | Theoretical | Needs `report.parquet` for RT windows. |
 | BiblioSpec `.blib` | `--library lib.blib` | Recomputed from sequence | Requires peak annotations, or theoretical peak m/z. Reads Osprey results. |
 | PRISM report as `--library` | `--library report.csv` | Theoretical | Same reader as `--prism-report`. |
 
@@ -81,13 +81,13 @@ Files this large stream rather than load: the reference plate report is 16.1 GB 
 
 Two files are needed, and they are not interchangeable:
 
-- **`report-lib.parquet`** - the spectral library, carrying `Product.Mz`, `Fragment.Type`
+- **the library parquet** - whatever `--out-lib` named it, such as `lib.parquet` or `report-lib.parquet`: the spectral library, carrying `Product.Mz`, `Fragment.Type`
   and the rest of the fragment information.
 - **`report.parquet`** - the per-run identifications, carrying `RT.Start` and `RT.Stop`.
 
 ```bash
 mars calibrate --mzml-dir runs/ \
-  --library out/report-lib.parquet \
+  --library out/lib.parquet \
   --diann-report out/report.parquet
 ```
 
@@ -97,6 +97,21 @@ so by name rather than listing missing columns.
 
 RT windows are widened across the runs being processed, so a spectrum from any of them falls
 inside the window.
+
+Decoys are dropped: DIA-NN writes the decoys it searched with into the library it generates,
+flagged in a `Decoy` column, and a decoy's fragments are not in the sample, so anything one
+matches is noise. Decoy rows in the report are likewise given no window. Entries the report
+does not identify in the runs being processed are dropped too, since with no RT window they
+would be tried against every spectrum of every run. The exception is a report that identifies
+nothing in these runs at all - one written for other runs - where every entry is kept,
+unwindowed, with a warning, as before.
+
+The decoy column is found by name ignoring case, spaces and underscores, so `Decoy`,
+`decoy`, `is_decoy` and `IsDecoy` all work, as integer 0/1 or boolean. The two rules back
+each other up: with no decoy column at all, decoys are still dropped as long as the report
+identifies anything in these runs, because the report never identifies a decoy. The log says
+which applied - `N decoy precursors dropped (column 'Decoy')`, or that the library has no
+decoy column - and warns when neither can work.
 
 > This reader has been exercised against parquet files written by the test suite, not against
 > real DIA-NN output. Treat the first run against a real DIA-NN result as a check of the
