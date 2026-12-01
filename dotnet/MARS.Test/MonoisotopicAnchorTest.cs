@@ -22,6 +22,8 @@ public sealed class MonoisotopicAnchorTest
 
         public FakeSource(List<SpectrumRecord> spectra) => _spectra = spectra;
 
+        public List<SpectrumRecord> Spectra => _spectra;
+
         public string Path => "synthetic";
 
         public long Length => 0;
@@ -78,7 +80,8 @@ public sealed class MonoisotopicAnchorTest
         double monoIntensity = 5000,
         double isotopeIntensity = 1500,
         double monoFraction = 1.0,
-        int fragmentCharge = 1)
+        int fragmentCharge = 1,
+        double rtStart = 0)
     {
         var records = new List<SpectrumRecord>(spectra);
         var random = new Random(7);
@@ -106,7 +109,7 @@ public sealed class MonoisotopicAnchorTest
                 ScanNumber = s,
                 Index = s,
                 MsLevel = 2,
-                RetentionTime = s * 0.01,
+                RetentionTime = rtStart + (s * 0.01),
                 PrecursorMzLow = 600,
                 PrecursorMzHigh = 700,
                 PrecursorMzCenter = 650,
@@ -120,7 +123,104 @@ public sealed class MonoisotopicAnchorTest
         return new FakeSource(records);
     }
 
+    /// <summary>
+    /// Spectra holding nothing but peaks scattered uniformly over the fragment range, about
+    /// one per Th: what a trap records before the gradient has delivered any peptide.
+    /// </summary>
+    private static List<SpectrumRecord> NoiseSpectra(int spectra, double rtStart, int seed = 11)
+    {
+        var records = new List<SpectrumRecord>(spectra);
+        var random = new Random(seed);
+
+        for (int s = 0; s < spectra; s++)
+        {
+            const int peakCount = 950;
+            var mz = new double[peakCount];
+            var intensity = new double[peakCount];
+            for (int i = 0; i < peakCount; i++)
+            {
+                mz[i] = 250.0 + (random.NextDouble() * 950.0);
+                intensity[i] = 600.0 + (random.NextDouble() * 4400.0);
+            }
+
+            Array.Sort(mz, intensity);
+            records.Add(new SpectrumRecord
+            {
+                ScanNumber = s,
+                Index = s,
+                MsLevel = 2,
+                RetentionTime = rtStart + (s * 0.001),
+                PrecursorMzLow = 600,
+                PrecursorMzHigh = 700,
+                PrecursorMzCenter = 650,
+                MzArray = mz,
+                IntensityArray = intensity,
+                PeakCount = mz.Length,
+                SummedIntensity = 1e6,
+            });
+        }
+
+        return records;
+    }
+
     private static MatchOptions Trap() => new() { MzToleranceTh = 0.3, MinIntensity = 500 };
+
+    [Fact]
+    public void DeclinesWhenNothingStandsAboveTheNoise()
+    {
+        // The scan always has a maximum. On spectra with no fragment in them that maximum is
+        // just the highest point of the noise, and before the contrast test it was applied
+        // as an offset - on a real Stellar cohort, -0.37 Th for one replicate and -1.2 Th for
+        // the other two, when the instrument was within 0.1 Th.
+        SpectralLibrary library = BuildLibrary();
+        AnchorResult result = MonoisotopicAnchor.Estimate(
+            new FakeSource(NoiseSpectra(300, rtStart: 0)), library, Trap());
+
+        Assert.Equal(AnchorOutcome.NoClearOffset, result.Outcome);
+        Assert.Equal(0, result.ShiftTh);
+        Assert.True(result.Contrast < 1.5, $"contrast {result.Contrast} on pure noise");
+    }
+
+    [Fact]
+    public void SamplesOnlyWhereTheLibraryElutes()
+    {
+        // A library whose identified entries all carry an RT window from 1.0 minute, plus
+        // entries with no window at all - DIA-NN decoys, say. The run opens with spectra
+        // holding only noise. Unwindowed entries are tried in every spectrum, so before this
+        // was fixed they filled the whole sample from the noise at the head of the run.
+        var builder = new SpectralLibraryBuilder();
+        for (int e = 0; e < 60; e++)
+        {
+            builder.BeginEntry($"PEPTIDE{e}", 2, 650.0, 1.0, 100.0);
+            for (int f = 0; f < 8; f++)
+                builder.AddFragment(300.0 + (e * 8 + f) * 1.7, 1000, 'y', f + 1, charge: 1);
+            builder.EndEntry();
+        }
+
+        for (int e = 0; e < 60; e++)
+        {
+            builder.BeginEntry($"DECOY{e}", 2, 650.0, double.NaN, double.NaN);
+            for (int f = 0; f < 8; f++)
+                builder.AddFragment(300.85 + (e * 8 + f) * 1.7, 1000, 'y', f + 1, charge: 1);
+            builder.EndEntry();
+        }
+
+        SpectralLibrary library = builder.Build();
+
+        // The eluting spectra carry the identified entries' peaks only: the decoys are, by
+        // construction, not in the sample.
+        List<SpectrumRecord> spectra = NoiseSpectra(300, rtStart: 0);
+        spectra.AddRange(BuildRun(BuildLibrary(), -0.75, rtStart: 1.0).Spectra);
+
+        AnchorResult result = MonoisotopicAnchor.Estimate(new FakeSource(spectra), library, Trap());
+
+        Assert.Equal(AnchorOutcome.Applied, result.Outcome);
+        Assert.Equal(-0.75, result.ShiftTh, 2);
+        Assert.Equal(60, result.EntriesWithoutRtWindowSkipped);
+
+        // The noise at the head of the run is passed over, not read and counted.
+        Assert.True(result.SpectraExamined <= 200, $"examined {result.SpectraExamined} spectra");
+    }
 
     [Theory]
     [InlineData(-0.75)]

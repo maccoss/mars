@@ -399,9 +399,24 @@ public static class CalibrateCommand
         // tolerance, which it does not anchor (the MonoisotopicAnchor remarks describe the
         // one isotope case that leaves uncaught), and an offset the window already covers.
         // The run log is long enough without a line per file saying that a step was skipped.
-        if (result.Outcome is AnchorOutcome.Applied or AnchorOutcome.TooFewTargets)
+        if (result.Outcome is AnchorOutcome.Applied or AnchorOutcome.TooFewTargets or AnchorOutcome.NoClearOffset)
         {
             Log.Info(MonoisotopicAnchor.Describe(result, matchOptions));
+        }
+
+        if (result.EntriesWithoutRtWindowSkipped > 0)
+        {
+            Log.Info(
+                $"  m/z anchor: left out {result.EntriesWithoutRtWindowSkipped:N0} library entries "
+                + "with no RT window, which would be sampled before anything elutes");
+        }
+
+        if (result.Outcome == AnchorOutcome.NoClearOffset)
+        {
+            Log.Warn(
+                "  the m/z anchor found no offset that stands clear of the background, so this run "
+                + "is matched unshifted. If the window placement check below flags it, set "
+                + "--mz-shift to the offset you expect.");
         }
 
         if (result.Outcome == AnchorOutcome.TooFewTargets)
@@ -642,7 +657,9 @@ public static class CalibrateCommand
                                          (theoretical Product Mz). The report Skyline
                                          exports for PRISM to read, not anything PRISM
                                          writes. --prism-csv also accepted
-                  --library <path>       .blib, DIA-NN report-lib.parquet, or a Skyline
+                  --library <path>       .blib, DIA-NN library parquet
+                                         (lib.parquet or report-lib.parquet),
+                                         or a Skyline
                                          PRISM report
                   --diann-report <path>  DIA-NN report.parquet, for per-run RT windows
                   --temperature-dir <d>  Directory of RFA2-/RFC2- temperature CSVs

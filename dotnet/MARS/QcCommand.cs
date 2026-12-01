@@ -33,8 +33,9 @@ public static class QcCommand
                                              what Skyline exports for PRISM to read,
                                              not PRISM's output. --prism-csv also
                                              accepted
-                      --library <path>       .blib, report-lib.parquet, or a Skyline
-                                             PRISM report
+                      --library <path>       .blib, DIA-NN library parquet
+                                             (lib.parquet or report-lib.parquet),
+                                             or a Skyline PRISM report
                       --diann-report <path>  DIA-NN report.parquet
                       --resolution <mode>    unit, hram or auto (default auto: read the
                                              mass analyzer from the mzML and pick)

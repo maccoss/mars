@@ -347,7 +347,7 @@ mars qc --mzml-dir runs/ --library lib.blib --by-file
 | `--mzml <path>` | mzML file or glob. Repeatable |
 | `--mzml-dir <dir>` | Directory of mzML files |
 | `--prism-report <path>` | Skyline PRISM report, `.csv` or `.parquet`. `--prism-csv` is an accepted alias |
-| `--library <path>` | `.blib`, DIA-NN `report-lib.parquet`, or a Skyline PRISM report |
+| `--library <path>` | `.blib`, DIA-NN library parquet (whatever `--out-lib` named it, e.g. `lib.parquet` or `report-lib.parquet`), or a Skyline PRISM report |
 | `--diann-report <path>` | DIA-NN `report.parquet`, for per-run RT windows |
 | `--temperature-dir <dir>` | Directory of `RFA2-`/`RFC2-` temperature CSVs |
 | `--resolution <mode>` | `unit`, `hram` or `auto` (default `auto`) |
@@ -392,7 +392,7 @@ mars calibrate --mzml-dir runs/ --prism-report report.csv --output-dir corrected
 | `--mzml <path>` | mzML file or glob. Repeatable |
 | `--mzml-dir <dir>` | Directory of mzML files |
 | `--prism-report <path>` | Skyline PRISM report, `.csv` or `.parquet` (theoretical `Product Mz`). Recommended. `--prism-csv` is an accepted alias |
-| `--library <path>` | `.blib`, DIA-NN `report-lib.parquet`, or a Skyline PRISM report |
+| `--library <path>` | `.blib`, DIA-NN library parquet (whatever `--out-lib` named it, e.g. `lib.parquet` or `report-lib.parquet`), or a Skyline PRISM report |
 | `--diann-report <path>` | DIA-NN `report.parquet`, for per-run RT windows |
 | `--temperature-dir <dir>` | Directory of `RFA2-`/`RFC2-` temperature CSVs |
 

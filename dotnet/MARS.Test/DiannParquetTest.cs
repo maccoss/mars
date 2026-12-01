@@ -56,18 +56,133 @@ public sealed class DiannParquetTest : IDisposable
         SpectralLibrary library = DiannParquetLibraryReader.Load(
             libraryPath, reportPath, new[] { "run_01.mzML" });
 
-        Assert.Equal(3, library.EntryCount);
-        Assert.Equal(12, library.FragmentCount);
+        // The first two precursors are identified in run_01 and take its window. The third is
+        // only in another run: kept, it would have no window and be tried against every
+        // spectrum, so it is dropped.
+        Assert.Equal(2, library.EntryCount);
+        Assert.Equal(8, library.FragmentCount);
 
-        // The first two precursors are identified in run_01 and take its window; the third
-        // is only in another run, so it has none and matches at any retention time.
         Assert.Equal(10.0, library.RtStart[0]);
         Assert.Equal(10.5, library.RtEnd[0]);
         Assert.Equal(20.0, library.RtStart[1]);
-        Assert.True(double.IsNaN(library.RtStart[2]));
+        Assert.Equal(20.5, library.RtEnd[1]);
 
         Assert.Equal(4, library.FragmentStart[1] - library.FragmentStart[0]);
         Assert.All(library.FragmentMz, mz => Assert.True(mz > 0));
+    }
+
+    [Fact]
+    public void DropsDecoys()
+    {
+        // DIA-NN writes the decoys it searched with into the library it generates. Their
+        // fragments are not in the sample, so anything they match is noise - and a decoy
+        // that slipped through without an RT window would be matched everywhere.
+        string libraryPath = Path.Combine(_directory, "report-lib.parquet");
+        string reportPath = Path.Combine(_directory, "report.parquet");
+
+        WriteLibrary(libraryPath, precursors: 3, fragmentsPerPrecursor: 4, decoys: new[] { false, true, false });
+        WriteReport(
+            reportPath,
+            new[]
+            {
+                ("PEPTIDEA2", "run_01", 10.0, 10.5),
+                ("PEPTIDEB2", "run_01", 20.0, 20.5),
+                ("PEPTIDEC2", "run_01", 30.0, 30.5),
+            },
+            decoys: new[] { false, false, false });
+
+        SpectralLibrary library = DiannParquetLibraryReader.Load(
+            libraryPath, reportPath, new[] { "run_01.mzML" });
+
+        Assert.Equal(2, library.EntryCount);
+        Assert.Equal(10.0, library.RtStart[0]);
+        Assert.Equal(30.0, library.RtStart[1]);
+    }
+
+    [Theory]
+    [InlineData("decoy", false)]
+    [InlineData("is_decoy", false)]
+    [InlineData("IsDecoy", true)]
+    [InlineData("Decoy", true)]
+    public void FindsTheDecoyColumnHoweverItIsSpelled(string column, bool asBool)
+    {
+        // DIA-NN writes "Decoy" as 0 or 1, but a library that went through another tool on the
+        // way can arrive spelled or typed differently. Its decoys must still be dropped - and
+        // here there is no report window to fall back on, so the column is the only signal.
+        string libraryPath = Path.Combine(_directory, "lib.parquet");
+        string reportPath = Path.Combine(_directory, "report.parquet");
+
+        WriteLibrary(
+            libraryPath, precursors: 3, fragmentsPerPrecursor: 2, decoys: new[] { true, false, true },
+            decoyColumn: column, decoyAsBool: asBool);
+        WriteReport(reportPath, new[] { ("PEPTIDEB2", "other_run", 10.0, 10.5) });
+
+        var log = new List<string>();
+        SpectralLibrary library = DiannParquetLibraryReader.Load(
+            libraryPath, reportPath, new[] { "run_01.mzML" }, log.Add);
+
+        Assert.Equal(1, library.EntryCount);
+        Assert.Contains(log, line => line.Contains("2 decoy precursors dropped", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void WarnsWhenDecoysCannotBeToldApart()
+    {
+        // No decoy column and no window from the report: nothing says which entries are
+        // decoys, so the reader must say so rather than match them quietly.
+        string libraryPath = Path.Combine(_directory, "lib.parquet");
+        string reportPath = Path.Combine(_directory, "report.parquet");
+
+        WriteLibrary(libraryPath, precursors: 2, fragmentsPerPrecursor: 2);
+        WriteReport(reportPath, new[] { ("PEPTIDEA2", "other_run", 10.0, 10.5) });
+
+        var log = new List<string>();
+        DiannParquetLibraryReader.Load(libraryPath, reportPath, new[] { "run_01.mzML" }, log.Add);
+
+        Assert.Contains(log, line => line.Contains("no decoy column", StringComparison.Ordinal) &&
+                                     line.Contains("WARNING", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ADecoyRowInTheReportGivesNoWindow()
+    {
+        string libraryPath = Path.Combine(_directory, "report-lib.parquet");
+        string reportPath = Path.Combine(_directory, "report.parquet");
+
+        WriteLibrary(libraryPath, precursors: 2, fragmentsPerPrecursor: 2);
+        WriteReport(
+            reportPath,
+            new[]
+            {
+                ("PEPTIDEA2", "run_01", 10.0, 10.5),
+                ("PEPTIDEB2", "run_01", 20.0, 20.5),
+            },
+            decoys: new[] { false, true });
+
+        SpectralLibrary library = DiannParquetLibraryReader.Load(
+            libraryPath, reportPath, new[] { "run_01.mzML" });
+
+        Assert.Equal(1, library.EntryCount);
+        Assert.Equal(10.0, library.RtStart[0]);
+    }
+
+    [Fact]
+    public void KeepsEveryEntryWhenTheReportIdentifiesNothingInTheseRuns()
+    {
+        // A report for other runs gives no windows at all. Dropping every entry would leave
+        // nothing to match, so they all stay, unwindowed, as they always have.
+        string libraryPath = Path.Combine(_directory, "report-lib.parquet");
+        string reportPath = Path.Combine(_directory, "report.parquet");
+
+        WriteLibrary(libraryPath, precursors: 2, fragmentsPerPrecursor: 2);
+        WriteReport(reportPath, new[] { ("PEPTIDEA2", "other_run", 10.0, 10.5) });
+
+        SpectralLibrary library = DiannParquetLibraryReader.Load(
+            libraryPath, reportPath, new[] { "run_01.mzML" });
+
+        Assert.Equal(2, library.EntryCount);
+        Assert.True(double.IsNaN(library.RtStart[0]));
+        Assert.True(double.IsNaN(library.RtStart[1]));
     }
 
     [Fact]
@@ -117,8 +232,11 @@ public sealed class DiannParquetTest : IDisposable
         Assert.Contains("--diann-report", error.Message, StringComparison.Ordinal);
     }
 
-    private static void WriteLibrary(string path, int precursors, int fragmentsPerPrecursor)
+    private static void WriteLibrary(
+        string path, int precursors, int fragmentsPerPrecursor, bool[]? decoys = null,
+        string decoyColumn = DiannParquetLibraryReader.DecoyColumn, bool decoyAsBool = false)
     {
+        var decoy = new List<int>();
         var precursorId = new List<string>();
         var modifiedSequence = new List<string>();
         var precursorCharge = new List<int>();
@@ -143,6 +261,7 @@ public sealed class DiannParquetTest : IDisposable
                 fragmentType.Add(f % 2 == 0 ? "y" : "b");
                 fragmentCharge.Add(1);
                 seriesNumber.Add(f + 3);
+                decoy.Add(decoys is not null && decoys[p] ? 1 : 0);
             }
         }
 
@@ -174,10 +293,23 @@ public sealed class DiannParquetTest : IDisposable
             seriesNumber.ToArray(),
         };
 
+        // Only when asked for, so the reader is still exercised on a library without it.
+        if (decoys is not null && decoyAsBool)
+        {
+            fields.Add(new DataField<bool>(decoyColumn));
+            columns.Add(decoy.Select(d => d != 0).ToArray());
+        }
+        else if (decoys is not null)
+        {
+            fields.Add(new DataField<int>(decoyColumn));
+            columns.Add(decoy.ToArray());
+        }
+
         WriteParquet(path, fields, columns);
     }
 
-    private static void WriteReport(string path, (string Id, string Run, double Start, double Stop)[] rows)
+    private static void WriteReport(
+        string path, (string Id, string Run, double Start, double Stop)[] rows, bool[]? decoys = null)
     {
         var fields = new List<DataField>
         {
@@ -194,6 +326,12 @@ public sealed class DiannParquetTest : IDisposable
             rows.Select(r => r.Start).ToArray(),
             rows.Select(r => r.Stop).ToArray(),
         };
+
+        if (decoys is not null)
+        {
+            fields.Add(new DataField<int>(DiannParquetLibraryReader.DecoyColumn));
+            columns.Add(decoys.Select(d => d ? 1 : 0).ToArray());
+        }
 
         WriteParquet(path, fields, columns);
     }
