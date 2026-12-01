@@ -28,8 +28,11 @@ Stops the m/z anchor from shifting runs by an offset it read from noise, and sto
   still keeps every entry, as before. On the cohort above that is 2,079 decoys and 692
   unreported targets that were being matched across all 218,777 spectra. The decoy column
   is matched ignoring case, spaces and underscores (`Decoy`, `decoy`, `is_decoy`,
-  `IsDecoy`), as integer or boolean, and the log says how decoys were handled - or warns
-  when the library has no decoy column and the report gives nothing to fall back on.
+  `IsDecoy`), as an integer of any width or a boolean, and the log says how decoys were
+  handled - or warns when the library has no decoy column and the report gives nothing to
+  fall back on. A report that shares no `Precursor.Id` with the library - one from a
+  different search - drops nothing: every entry is kept, as before, with a warning that the
+  two files do not match.
 - **Help names the DIA-NN library by what `--out-lib` writes.** Help text, docs and the
   error for a report passed as the library now say the library is the `--out-lib` file,
   such as `lib.parquet`, not only `report-lib.parquet`. Any name was always read.

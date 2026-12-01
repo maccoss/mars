@@ -100,21 +100,26 @@ public sealed class DiannParquetTest : IDisposable
     }
 
     [Theory]
-    [InlineData("decoy", false)]
-    [InlineData("is_decoy", false)]
-    [InlineData("IsDecoy", true)]
-    [InlineData("Decoy", true)]
-    public void FindsTheDecoyColumnHoweverItIsSpelled(string column, bool asBool)
+    [InlineData("decoy", "int")]
+    [InlineData("is_decoy", "int")]
+    [InlineData("IsDecoy", "bool")]
+    [InlineData("Decoy", "bool")]
+    [InlineData("Decoy", "sbyte")]
+    [InlineData("Decoy", "ushort")]
+    [InlineData("Decoy", "uint")]
+    [InlineData("Decoy", "ulong")]
+    public void FindsTheDecoyColumnHoweverItIsSpelled(string column, string type)
     {
         // DIA-NN writes "Decoy" as 0 or 1, but a library that went through another tool on the
-        // way can arrive spelled or typed differently. Its decoys must still be dropped - and
-        // here there is no report window to fall back on, so the column is the only signal.
+        // way can arrive spelled or typed differently - including any integer width, signed
+        // or not. Its decoys must still be dropped - and here there is no report window to
+        // fall back on, so the column is the only signal.
         string libraryPath = Path.Combine(_directory, "lib.parquet");
         string reportPath = Path.Combine(_directory, "report.parquet");
 
         WriteLibrary(
             libraryPath, precursors: 3, fragmentsPerPrecursor: 2, decoys: new[] { true, false, true },
-            decoyColumn: column, decoyAsBool: asBool);
+            decoyColumn: column, decoyType: type);
         WriteReport(reportPath, new[] { ("PEPTIDEB2", "other_run", 10.0, 10.5) });
 
         var log = new List<string>();
@@ -123,6 +128,28 @@ public sealed class DiannParquetTest : IDisposable
 
         Assert.Equal(1, library.EntryCount);
         Assert.Contains(log, line => line.Contains("2 decoy precursors dropped", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void KeepsEveryEntryWhenNoLibraryIdIsInTheReport()
+    {
+        // A report that does identify precursors in these runs, but none of them by an ID the
+        // library carries - a report from a different search, say. Dropping every entry the
+        // report does not identify would leave an empty library; every entry stays instead,
+        // unwindowed, and the log says the two files do not match.
+        string libraryPath = Path.Combine(_directory, "lib.parquet");
+        string reportPath = Path.Combine(_directory, "report.parquet");
+
+        WriteLibrary(libraryPath, precursors: 2, fragmentsPerPrecursor: 2);
+        WriteReport(reportPath, new[] { ("OTHERPEPTIDE2", "run_01", 10.0, 10.5) });
+
+        var log = new List<string>();
+        SpectralLibrary library = DiannParquetLibraryReader.Load(
+            libraryPath, reportPath, new[] { "run_01.mzML" }, log.Add);
+
+        Assert.Equal(2, library.EntryCount);
+        Assert.True(double.IsNaN(library.RtStart[0]));
+        Assert.Contains(log, line => line.Contains("same DIA-NN search", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -234,7 +261,7 @@ public sealed class DiannParquetTest : IDisposable
 
     private static void WriteLibrary(
         string path, int precursors, int fragmentsPerPrecursor, bool[]? decoys = null,
-        string decoyColumn = DiannParquetLibraryReader.DecoyColumn, bool decoyAsBool = false)
+        string decoyColumn = DiannParquetLibraryReader.DecoyColumn, string decoyType = "int")
     {
         var decoy = new List<int>();
         var precursorId = new List<string>();
@@ -294,15 +321,35 @@ public sealed class DiannParquetTest : IDisposable
         };
 
         // Only when asked for, so the reader is still exercised on a library without it.
-        if (decoys is not null && decoyAsBool)
+        if (decoys is not null)
         {
-            fields.Add(new DataField<bool>(decoyColumn));
-            columns.Add(decoy.Select(d => d != 0).ToArray());
-        }
-        else if (decoys is not null)
-        {
-            fields.Add(new DataField<int>(decoyColumn));
-            columns.Add(decoy.ToArray());
+            switch (decoyType)
+            {
+                case "bool":
+                    fields.Add(new DataField<bool>(decoyColumn));
+                    columns.Add(decoy.Select(d => d != 0).ToArray());
+                    break;
+                case "sbyte":
+                    fields.Add(new DataField<sbyte>(decoyColumn));
+                    columns.Add(decoy.Select(d => (sbyte)d).ToArray());
+                    break;
+                case "ushort":
+                    fields.Add(new DataField<ushort>(decoyColumn));
+                    columns.Add(decoy.Select(d => (ushort)d).ToArray());
+                    break;
+                case "uint":
+                    fields.Add(new DataField<uint>(decoyColumn));
+                    columns.Add(decoy.Select(d => (uint)d).ToArray());
+                    break;
+                case "ulong":
+                    fields.Add(new DataField<ulong>(decoyColumn));
+                    columns.Add(decoy.Select(d => (ulong)d).ToArray());
+                    break;
+                default:
+                    fields.Add(new DataField<int>(decoyColumn));
+                    columns.Add(decoy.ToArray());
+                    break;
+            }
         }
 
         WriteParquet(path, fields, columns);

@@ -67,12 +67,14 @@ public static class DiannParquetLibraryReader
         var builder = new SpectralLibraryBuilder(keepSequences: false, dedupeFragments: true);
         long fragmentRows = 0, withRtWindow = 0, decoysDropped = 0, unidentifiedDropped = 0;
 
-        // Once the report identifies anything in these runs, an entry it does not identify is
-        // dropped. Kept, it would have no RT window and so be tried against every spectrum of
-        // every run, and since nothing says it is in the sample, what it matches there is
-        // whatever peak happens to sit near its fragments. With no window from the report at
-        // all the report is for other runs, and every entry stays, with the warning below.
-        bool dropUnidentified = rtWindows.Count > 0;
+        // Once the report identifies any library precursor in these runs, an entry it does not
+        // identify is dropped. Kept, it would have no RT window and so be tried against every
+        // spectrum of every run, and since nothing says it is in the sample, what it matches
+        // there is whatever peak happens to sit near its fragments. With no library precursor
+        // in the report's windows at all - a report for other runs, or from a different search
+        // whose IDs this library does not share - dropping would leave nothing to match, so
+        // every entry stays, unwindowed, with the warning below.
+        bool dropUnidentified = rtWindows.Count > 0 && AnyPrecursorHasWindow(libraryPath, rtWindows);
 
         string? currentPrecursor = null;
         var haveEntry = false;
@@ -156,6 +158,12 @@ public static class DiannParquetLibraryReader
         {
             log?.Invoke("  WARNING: no precursor matched a report RT window. Matching will consider every " +
                         "library precursor at every retention time, which is slow and adds false matches.");
+            if (rtWindows.Count > 0)
+            {
+                log?.Invoke($"  The report identifies {rtWindows.Count:N0} precursors in these runs but none " +
+                            "of their Precursor.Id values is in the library: check that the library and " +
+                            "report come from the same DIA-NN search.");
+            }
         }
 
         return library;
@@ -199,6 +207,32 @@ public static class DiannParquetLibraryReader
         public int FragmentSeriesNumber { get; }
 
         public bool IsDecoy { get; }
+    }
+
+    /// <summary>
+    /// True when any library precursor has an RT window, reading only the Precursor.Id column
+    /// and stopping at the first one found.
+    /// </summary>
+    private static bool AnyPrecursorHasWindow(
+        string path, Dictionary<string, (double Start, double Stop)> rtWindows)
+    {
+        using Stream stream = File.OpenRead(path);
+        using ParquetReader reader = ParquetReader.CreateAsync(stream).GetAwaiter().GetResult();
+
+        DataField[] fields = reader.Schema.GetDataFields();
+        DataField? idField = ParquetColumns.Find(fields, PrecursorIdColumn);
+        if (idField is null) return false; // ReadLibraryRows reports the missing column.
+
+        for (var group = 0; group < reader.RowGroupCount; group++)
+        {
+            using ParquetRowGroupReader groupReader = reader.OpenRowGroupReader(group);
+            foreach (string id in ParquetColumns.ReadStrings(groupReader, idField))
+            {
+                if (rtWindows.ContainsKey(id)) return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>What <see cref="ReadLibraryRows"/> found in the file's schema.</summary>
