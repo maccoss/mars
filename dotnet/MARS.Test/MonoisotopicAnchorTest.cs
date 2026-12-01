@@ -165,6 +165,101 @@ public sealed class MonoisotopicAnchorTest
 
     private static MatchOptions Trap() => new() { MzToleranceTh = 0.3, MinIntensity = 500 };
 
+    /// <summary>
+    /// A library whose fragments sit 7 Th apart, far enough that no fragment's reach (about
+    /// 2.6 Th below, 1.45 above) can see a peak placed for another.
+    /// </summary>
+    private static SpectralLibrary SparseLibrary()
+    {
+        var builder = new SpectralLibraryBuilder();
+        for (int e = 0; e < 60; e++)
+        {
+            builder.BeginEntry($"PEPTIDE{e}", 2, 650.0, double.NaN, double.NaN);
+            for (int f = 0; f < 8; f++)
+                builder.AddFragment(300.0 + (e * 8 + f) * 7.0, 1000, 'y', f + 1, charge: 1);
+            builder.EndEntry();
+        }
+
+        return builder.Build();
+    }
+
+    /// <summary>Spectra holding, for fragment f, exactly the peaks <paramref name="peaksFor"/> gives.</summary>
+    private static FakeSource PeaksAt(
+        SpectralLibrary library, Func<int, (double Offset, double Intensity)[]> peaksFor, int spectra = 200)
+    {
+        var records = new List<SpectrumRecord>(spectra);
+        for (int s = 0; s < spectra; s++)
+        {
+            var peaks = new List<(double Mz, double Intensity)>();
+            for (int f = 0; f < library.FragmentCount; f++)
+            {
+                foreach ((double offset, double height) in peaksFor(f))
+                    peaks.Add((library.FragmentMz[f] + offset, height));
+            }
+
+            peaks.Sort((a, b) => a.Mz.CompareTo(b.Mz));
+            var mz = new double[peaks.Count];
+            var intensity = new double[peaks.Count];
+            for (int i = 0; i < peaks.Count; i++) (mz[i], intensity[i]) = peaks[i];
+
+            records.Add(new SpectrumRecord
+            {
+                ScanNumber = s,
+                Index = s,
+                MsLevel = 2,
+                RetentionTime = s * 0.01,
+                PrecursorMzLow = 600,
+                PrecursorMzHigh = 700,
+                PrecursorMzCenter = 650,
+                MzArray = mz,
+                IntensityArray = intensity,
+                PeakCount = mz.Length,
+                SummedIntensity = 1e6,
+            });
+        }
+
+        return new FakeSource(records);
+    }
+
+    [Fact]
+    public void BackgroundBelowTheScanReachIsCounted()
+    {
+        // Half the fragments show a peak at -0.80 Th and the other half one at -1.80 - one
+        // isotope spacing below - so -0.80 is no better supported than the background under
+        // it. The -1.80 peaks lie below the scan's own reach; a sample that kept only targets
+        // the scan could hit dropped them, counted the background as zero, and passed -0.80
+        // as an offset of infinite contrast.
+        SpectralLibrary library = SparseLibrary();
+        AnchorResult result = MonoisotopicAnchor.Estimate(
+            PeaksAt(library, f => f % 2 == 0 ? new[] { (-0.80, 3000.0) } : new[] { (-1.80, 3000.0) }),
+            library,
+            Trap());
+
+        Assert.Equal(AnchorOutcome.NoClearOffset, result.Outcome);
+        Assert.Equal(0, result.ShiftTh);
+        Assert.Equal(1.0, result.Contrast, 1);
+    }
+
+    [Fact]
+    public void NeverStepsBelowTheScanRange()
+    {
+        // Every fragment shows a peak at -1.20 Th and a taller one a spacing below, at -2.20,
+        // so the step-down vote says step. That would leave the scan's range, where the
+        // background one more spacing down was never sampled and so read as zero: an answer
+        // of -2.2 Th applied on no evidence. The step is refused, and -1.20, judged against
+        // the -2.20 peaks under it, has no contrast either.
+        SpectralLibrary library = SparseLibrary();
+        AnchorResult result = MonoisotopicAnchor.Estimate(
+            PeaksAt(library, _ => new[] { (-1.20, 1000.0), (-1.20 - Spacing, 5000.0) }),
+            library,
+            Trap());
+
+        Assert.Equal(0, result.IsotopeSteps);
+        Assert.Equal(AnchorOutcome.NoClearOffset, result.Outcome);
+        Assert.Equal(0, result.ShiftTh);
+        Assert.Equal(-1.20, result.ScannedShiftTh, 2);
+    }
+
     [Fact]
     public void DeclinesWhenNothingStandsAboveTheNoise()
     {

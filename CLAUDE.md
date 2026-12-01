@@ -72,6 +72,10 @@ Four things that are not obvious:
 *   pwiz-sharp no longer needs a `global.json` written for it, and writing one would break
     the build. The pwiz repository root carries one asking for SDK 10.0.100; an SDK-8 pin
     dropped under `pwiz-sharp/` - which CI used to do - would shadow it and fail outright.
+    MARS's own `dotnet/global.json` is a different thing and must stay: it holds MARS to
+    SDK 10 (`latestFeature`). Without it the build takes the newest SDK installed, and once
+    the GitHub Windows image shipped SDK 11.0.100 the vendor build failed inside pwiz's
+    nested `dotnet run` (MSB4216, MSB4027) with nothing in MARS changed.
 *   `dotnet/Directory.Build.rsp` carries a `WarningsNotAsErrors` that a single-file publish
     needs. It repeats pwiz's own list because a global property replaces rather than extends
     what a project sets; keep it in step with `pwiz-sharp/Directory.Build.props`.

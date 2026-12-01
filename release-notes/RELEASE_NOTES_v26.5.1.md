@@ -17,7 +17,10 @@ Stops the m/z anchor from shifting runs by an offset it read from noise, and sto
     anchor's sample, and spectra before the earliest window are passed over.
   - The answer must clear the background - the count one 13C spacing below it, where no
     part of the fragment sits - by 1.5 times, or the anchor reports no clear offset and the
-    run is matched unshifted, with a warning.
+    run is matched unshifted, with a warning. A background window the sample never
+    reached counts as no clear offset rather than as zero.
+  - The isotope step-down no longer steps below the -1.3 Th scan range, where it could
+    reach about -2.2 Th on noise and be confirmed by a background it had not sampled.
 - **DIA-NN decoys are no longer matched.** The DIA-NN reader now drops library precursors
   flagged in the `Decoy` column, and gives decoy rows in the report no RT window. It also
   drops entries the report does not identify in the runs being processed, which would

@@ -137,7 +137,8 @@ public sealed class AnchorResult
 
     /// <summary>
     /// Targets hit at the answer over targets hit one 13C spacing below it; infinity when
-    /// nothing hit below. See <see cref="AnchorOptions.MinContrast"/>.
+    /// nothing hit below; NaN when the window below was never sampled, which counts as no
+    /// clear offset. See <see cref="AnchorOptions.MinContrast"/>.
     /// </summary>
     public double Contrast { get; init; } = double.NaN;
 
@@ -246,6 +247,12 @@ public static class MonoisotopicAnchor
         while (steps < options.MaxIsotopeSteps &&
                ShouldStepDown(sample, shift, options, out double spacing, out int charge))
         {
+            // Never below the range the scan searched. An offset past MaxShiftTh is one the
+            // anchor has already declared out of scope, and below it the sample no longer
+            // holds the peaks the contrast test needs one spacing further down - so a step
+            // there could only be confirmed by the absence of evidence.
+            if (shift - spacing < -options.MaxShiftTh) break;
+
             shift -= spacing;
             steps++;
             stepCharge = charge;
@@ -303,6 +310,9 @@ public static class MonoisotopicAnchor
 
         public int EntriesWithoutRtWindowSkipped;
 
+        /// <summary>How far below each target peaks were collected, in Th; positive.</summary>
+        public double ReachBelow = double.PositiveInfinity;
+
         public int TargetCount => TargetStart.Count - 1;
     }
 
@@ -343,9 +353,12 @@ public static class MonoisotopicAnchor
 
         // Below the target the reach runs a further isotope spacing, so that the step-down
         // check and the contrast test, which both look one spacing below the answer, see
-        // peaks there for any answer the scan can return.
+        // peaks there for any answer the anchor can return. Its lowest answer is the bottom
+        // of the scan less the hit tolerance Refine may move it by, so the reach covers a
+        // spacing and a hit tolerance below that.
         double reachAbove = options.MaxShiftTh + options.HitToleranceTh;
-        double reachBelow = reachAbove + Carbon13Spacing;
+        double reachBelow = reachAbove + options.HitToleranceTh + Carbon13Spacing;
+        sample.ReachBelow = reachBelow;
 
         foreach (SpectrumRecord spectrum in source.ReadSpectra(msLevel: 2))
         {
@@ -398,25 +411,19 @@ public static class MonoisotopicAnchor
                     if (lo >= hi) continue;
 
                     int before = sample.Offset.Count;
-                    bool inScanReach = false;
                     for (int i = lo; i < hi; i++)
                     {
                         if (match.MinIntensity > 0 && intensity[i] < match.MinIntensity) continue;
-                        double offset = mz[i] - expected;
-                        sample.Offset.Add((float)offset);
+                        sample.Offset.Add((float)(mz[i] - expected));
                         sample.Intensity.Add((float)intensity[i]);
-                        if (offset >= -reachAbove) inScanReach = true;
                     }
 
-                    // A target is one the scan could hit, as before the reach grew downwards:
-                    // peaks only in the extra spacing below would add targets nothing counts.
-                    if (!inScanReach)
-                    {
-                        int added = sample.Offset.Count - before;
-                        sample.Offset.RemoveRange(before, added);
-                        sample.Intensity.RemoveRange(before, added);
-                        continue;
-                    }
+                    // Kept even when its only peak lies in the extension below the scan's
+                    // reach. Such a target can never hit at a scanned shift, but it can hit
+                    // one spacing below one, which is where the contrast test counts the
+                    // background - and leaving it out would undercount the background
+                    // exactly there and let sparse noise through.
+                    if (sample.Offset.Count == before) continue;
 
                     sample.TargetStart.Add(before);
                     sample.TargetCharge.Add(library.FragmentCharge[f]);
@@ -537,11 +544,16 @@ public static class MonoisotopicAnchor
 
     /// <summary>
     /// Targets hit at <paramref name="shift"/> over targets hit one 13C spacing below it.
-    /// Infinity when nothing hit below but something hit at the shift; zero when nothing hit.
+    /// Infinity when nothing hit below but something hit at the shift; zero when nothing hit;
+    /// NaN when the window below lies outside the peaks the sample collected, so that the
+    /// background was never measured and must not be read as zero.
     /// </summary>
     internal static double Contrast(Sample sample, double shift, int hits, AnchorOptions options)
     {
-        int below = CountTargetsHit(sample, shift - Carbon13Spacing, options.HitToleranceTh);
+        double background = shift - Carbon13Spacing;
+        if (background - options.HitToleranceTh < -sample.ReachBelow - 1e-9) return double.NaN;
+
+        int below = CountTargetsHit(sample, background, options.HitToleranceTh);
         if (below > 0) return (double)hits / below;
         return hits > 0 ? double.PositiveInfinity : 0;
     }
@@ -619,8 +631,11 @@ public static class MonoisotopicAnchor
         AnchorOutcome.NoClearOffset =>
             $"  m/z anchor: best offset {result.ScannedShiftTh:+0.000;-0.000} Th hit " +
             $"{result.TargetsHit:N0} of {result.Targets:N0} fragment targets in " +
-            $"{result.SpectraExamined:N0} spectra, only {FormatContrast(result.Contrast)}x the count one " +
-            "isotope below it; no clear offset, matching unchanged",
+            $"{result.SpectraExamined:N0} spectra, " +
+            (double.IsNaN(result.Contrast)
+                ? "and the background one isotope below it lies outside what was sampled"
+                : $"only {FormatContrast(result.Contrast)}x the count one isotope below it") +
+            "; no clear offset, matching unchanged",
         _ =>
             $"  m/z anchor: offset {result.ScannedShiftTh:+0.000;-0.000} Th" +
             (result.IsotopeSteps > 0
