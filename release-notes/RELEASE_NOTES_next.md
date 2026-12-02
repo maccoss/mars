@@ -66,11 +66,11 @@ One-sentence summary of the release, written when there is something to summaris
 
 ## Breaking Changes
 
-- **Acquisition time is no longer a model feature unless `--acquisition-time` is given.**
-  The time a spectrum was acquired, counted from the first run, identifies the run rather
-  than describing the instrument, so it cannot carry over to a run acquired later: a frozen
-  model applied to new data meets acquisition times it never saw. Leave-one-file-out
-  cross-validation on six Stellar runs gave the same expected error with and without it
-  (MAD 0.0820 Th both). Models fitted with the new default have one feature fewer, so
-  corrected mzML from `calibrate` changes slightly; existing model files keep the feature
-  and apply as before.
+- **Acquisition time is no longer a model feature.** The time a spectrum was acquired,
+  counted from the first run, identifies the run rather than describing the instrument, so
+  it cannot carry over to a run acquired later: a frozen model applied to new data meets
+  acquisition times it never saw. Leave-one-file-out cross-validation on six Stellar runs
+  gave the same expected error with and without it (MAD 0.0820 Th both). There is no option
+  to turn it back on. New models have one feature fewer, so corrected mzML from `calibrate`
+  changes slightly; existing model files that use the feature still load and apply as
+  before.

@@ -34,8 +34,8 @@ What would settle it, roughly in order:
    working, not whether it works at all.
 3. **Watch `absolute_time` specifically.** It is re-based per fit, so a model carries A's
    time origin. Transfer either has to re-base against B or drop the feature. This is the
-   most likely thing to break quietly, and it is why the feature is now off unless
-   `--acquisition-time` is passed. `--cv-by-file` measures transfer between the runs of
+   most likely thing to break quietly, and it is why new models no longer use the feature
+   at all; only older model files carry it. `--cv-by-file` measures transfer between the runs of
    one cohort without the three-step recipe above.
 4. **Consider what "same platform" means for the feature set.** A model trained with RF
    temperature features carries a fallback fitted without them, which `mars apply` uses on a

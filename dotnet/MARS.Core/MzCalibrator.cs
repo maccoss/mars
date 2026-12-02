@@ -80,26 +80,11 @@ public sealed class CalibrationOptions
     /// <remarks>
     /// Peptide folds answer whether the model generalizes to a peptide it has not seen, in
     /// runs it has. Run folds answer the question <c>mars apply</c> actually faces: a run it
-    /// has not seen at all. Anything that identifies the run - acquisition time most of all,
-    /// or a per-run offset the trees can key on - scores well under peptide folds and is
-    /// exposed by run folds. Needs at least two input files.
+    /// has not seen at all. A per-run offset the trees can key on, through any feature that
+    /// tells the runs apart, scores well under peptide folds and is exposed by run folds.
+    /// Needs at least two input files.
     /// </remarks>
     public bool CvByRun { get; set; }
-
-    /// <summary>
-    /// Use acquisition time (<see cref="MarsFeature.AbsoluteTime"/>) as a feature. Off by default.
-    /// </summary>
-    /// <remarks>
-    /// Acquisition time lets the trees fit drift within a cohort, but a frozen model applied
-    /// to a run acquired later has never seen that run's time: the trees put it past the
-    /// last split and apply whatever correction the latest training run needed, which is
-    /// right only if nothing has moved since. Worse, with several runs the feature becomes a
-    /// run identifier, so the model can learn a separate offset per run - fitting the
-    /// training cohort well, and transferring nothing. Features that describe the physical
-    /// state of the instrument (ion population, temperature) carry over to a new run; the
-    /// clock does not.
-    /// </remarks>
-    public bool UseAcquisitionTime { get; set; }
 
     /// <summary>Leave the temperature features out. Set for the fallback model only.</summary>
     internal bool ExcludeTemperatures { get; set; }
@@ -768,8 +753,7 @@ public sealed class MzCalibrator
     /// <summary>
     /// Applies Python's feature-availability rules: the four always-on features, then each
     /// optional feature that has at least one row carrying a value. The one departure is
-    /// acquisition time, which Python always used and this uses only on request; see
-    /// <see cref="CalibrationOptions.UseAcquisitionTime"/>. The injection-time group
+    /// acquisition time, which Python always used and this never does. The injection-time group
     /// stands or falls together because none of it is defined without an injection time.
     /// </summary>
     private static FeatureSet SelectFeatures(MatchTable table, CalibrationOptions options, Action<string>? log)
@@ -784,19 +768,13 @@ public sealed class MzCalibrator
             else log?.Invoke($"Required feature '{MarsFeatures.NameOf(feature)}' was not collected");
         }
 
-        if (table.AnyFinite(MarsFeature.AbsoluteTime))
-        {
-            if (options.UseAcquisitionTime)
-            {
-                active.Add(MarsFeature.AbsoluteTime);
-            }
-            else
-            {
-                log?.Invoke(
-                    "  acquisition time is not a feature: a model applied to a later run has "
-                    + "never seen its time. Pass --acquisition-time to use it.");
-            }
-        }
+        // Acquisition time is collected, so the offset of an older model that used it can
+        // still be applied, but it is never a feature of a new one. A frozen model applied to
+        // a run acquired later has never seen that run's time: the trees put it past the last
+        // split and apply whatever correction the latest training run needed. With several
+        // runs it becomes a run identifier, so the model learns an offset per run - fitting
+        // the training cohort and transferring nothing. Leave-one-file-out on six Stellar runs
+        // gave the same error with and without it.
 
         // The injection time is a feature only where it moves. On an instrument that
         // accumulates for a fixed period it never does, and then it is a constant a tree

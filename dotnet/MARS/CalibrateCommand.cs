@@ -67,7 +67,6 @@ public static class CalibrateCommand
             ValidationSplit = args.Double("validation-split") ?? 0.2,
             CvFolds = args.Int("cv-folds") ?? 5,
             CvByRun = args.Flag("cv-by-file"),
-            UseAcquisitionTime = args.Flag("acquisition-time"),
             Robust = ParseRobust(args.String("robust")),
             RobustSigma = args.Double("robust-sigma") ?? 3.0,
             MaxTrainingRows = args.Int("max-training-rows") ?? 0,
@@ -840,11 +839,6 @@ public static class CalibrateCommand
                                          saw, which is what mars apply faces on a new
                                          run. Needs at least two files; replaces
                                          --cv-folds
-                  --acquisition-time     Use acquisition time as a feature. Off by
-                                         default: a model applied to a later run has
-                                         never seen its time, and across several runs
-                                         the feature lets the model learn one offset
-                                         per run instead of the physics
                   --validation-split <x> Held-out fraction for --cv-folds 0 (default 0.2)
                   --max-training-rows <n>
                                          Cap training rows by even stride (default no cap)

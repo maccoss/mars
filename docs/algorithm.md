@@ -265,11 +265,11 @@ scan range simply finds nothing and sums to zero - there is no missing-value mar
 
 | Feature | Meaning |
 |---|---|
-| `absolute_time` | Seconds since the earliest acquisition in the cohort. **Off unless `--acquisition-time` is passed** (see below). |
+| `absolute_time` | Seconds since the earliest acquisition in the cohort. **No longer used by new models** (see below); a model file that has it still applies. |
 | `rfa1_temp`, `rfa2_temp`, `rfc1_temp`, `rfc2_temp` | RF generator temperatures at that retention time, when temperature logs are supplied for every input file. A model that uses any of them also carries a fallback fitted without them, for runs whose logs are missing. |
 
-Acquisition time was a default feature until the release after 26.5.1. It is now opt-in. A
-model applied to a run acquired after training has never seen that run's time, so the trees
+Acquisition time was a default feature until the release after 26.5.1, and is no longer
+used at all. A model applied to a run acquired after training has never seen that run's time, so the trees
 treat it as later than anything they learned from and apply whatever correction the last
 training run needed. And across several runs the clock identifies the run, which lets the
 model learn a separate offset per run: it fits the training cohort and carries nothing over
@@ -473,9 +473,9 @@ Equivalence is defined on decoded values, which is what any consumer actually re
 - **Centroided input is assumed.** Neither implementation currently detects or rejects
   profile-mode spectra.
 - **MS2 only.** MS1 peaks are never corrected.
-- **One model per invocation**, fitted across all input files together. With
-  `--acquisition-time`, that is what makes `absolute_time` meaningful: it spans the cohort,
-  so the model can learn drift across a run sequence - but only that sequence.
+- **One model per invocation**, fitted across all input files together. Drift along a run
+  sequence is learned only through what the features record about the instrument, not
+  through the clock.
 - **The correction is only as good as the library.** A library whose fragment m/z values
   are observed rather than theoretical teaches the model to reproduce another run's
   calibration error. See [spectral-libraries.md](spectral-libraries.md).

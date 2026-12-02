@@ -425,7 +425,6 @@ surface than one model per file.
 | `--robust-sigma <x>` | 3 | Residual threshold for `--robust`, in robust sigma. 0 disables the second pass |
 | `--cv-folds <n>` | 5 | Cross-validation folds, split by peptide. 0 trains a single model |
 | `--cv-by-file` | off | Cross-validate one input file at a time instead: each fold is scored on a run its model never saw, which is what `mars apply` faces. Needs two or more files; replaces `--cv-folds` |
-| `--acquisition-time` | off | Use acquisition time as a feature. Off by default because it does not transfer to a run acquired later, and across runs it lets the model fit one offset per run |
 | `--validation-split <x>` | 0.2 | Held-out fraction, used only when `--cv-folds 0` |
 | `--max-training-rows <n>` | no cap | Cap training rows by even stride |
 | `--min-training-rows <n>` | 1000 | Refuse to fit below this many matches (exit 2) |
