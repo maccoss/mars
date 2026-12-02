@@ -265,8 +265,18 @@ scan range simply finds nothing and sums to zero - there is no missing-value mar
 
 | Feature | Meaning |
 |---|---|
-| `absolute_time` | Seconds since the earliest acquisition in the cohort. Captures drift across a run sequence, not just within one file. |
-| `rfa2_temp`, `rfc2_temp` | RF generator temperatures at that retention time, when temperature logs are supplied. |
+| `absolute_time` | Seconds since the earliest acquisition in the cohort. **Off unless `--acquisition-time` is passed** (see below). |
+| `rfa1_temp`, `rfa2_temp`, `rfc1_temp`, `rfc2_temp` | RF generator temperatures at that retention time, when temperature logs are supplied for every input file. A model that uses any of them also carries a fallback fitted without them, for runs whose logs are missing. |
+
+Acquisition time was a default feature until the release after 26.5.1. It is now opt-in. A
+model applied to a run acquired after training has never seen that run's time, so the trees
+treat it as later than anything they learned from and apply whatever correction the last
+training run needed. And across several runs the clock identifies the run, which lets the
+model learn a separate offset per run: it fits the training cohort and carries nothing over
+to the next one. Cross-validation split by peptide cannot see this, because every run is in
+every fold's training data; `--cv-by-file`, which holds out whole runs, can. The physical
+causes of drift - temperature, ion population - transfer to a new run in a way the clock does
+not.
 
 ### Features are selected, not assumed
 
@@ -463,9 +473,9 @@ Equivalence is defined on decoded values, which is what any consumer actually re
 - **Centroided input is assumed.** Neither implementation currently detects or rejects
   profile-mode spectra.
 - **MS2 only.** MS1 peaks are never corrected.
-- **One model per invocation**, fitted across all input files together. That is what makes
-  `absolute_time` meaningful - it spans the cohort, so the model can learn drift across a
-  run sequence.
+- **One model per invocation**, fitted across all input files together. With
+  `--acquisition-time`, that is what makes `absolute_time` meaningful: it spans the cohort,
+  so the model can learn drift across a run sequence - but only that sequence.
 - **The correction is only as good as the library.** A library whose fragment m/z values
   are observed rather than theoretical teaches the model to reproduce another run's
   calibration error. See [spectral-libraries.md](spectral-libraries.md).

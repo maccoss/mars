@@ -28,7 +28,8 @@ public static class ApplyCommand
                       --mzml <path>          mzML file or glob (repeatable)
                       --mzml-dir <dir>       Directory of mzML files
                       --output-dir <dir>     Output directory (default .)
-                      --temperature-dir <d>  Directory of RFA2-/RFC2- temperature CSVs
+                      --temperature-dir <d>  Directory of RFA1-/RFA2-/RFC1-/RFC2-
+                                             temperature CSVs
                       --max-isolation-window <Th>
                                              Leave wider isolation windows uncorrected
                       --on-reorder <mode>    clamp (default), revert, or allow
@@ -99,22 +100,29 @@ public static class ApplyCommand
         Log.Info($"  {calibrator.Features.Count} features: {string.Join(", ", calibrator.Features.Names())}");
         Log.Info($"  acquisition time offset: {calibrator.AbsoluteTimeOffset:F1} s");
 
-        // A model trained with the RF temperature features expects them at correction time.
-        // Absent, they are substituted the way training substitutes a missing one - the
-        // boosting implementation maps a non-finite feature to 0.0 before binning - so the
-        // run still completes and still corrects. It just does it with two features pinned
-        // to a value the model saw for no real spectrum, and nothing about the output says
-        // so, which is why it is worth a line here.
-        bool wantsRfa2 = calibrator.Features.Contains(MarsFeature.Rfa2Temp);
-        bool wantsRfc2 = calibrator.Features.Contains(MarsFeature.Rfc2Temp);
-        bool modelWantsTemperature = wantsRfa2 || wantsRfc2;
+        // A model trained with temperature features expects them at correction time. A run
+        // missing any of them is corrected by the model's fallback, fitted without them. A
+        // model saved before fallbacks existed has none, and then the missing feature is
+        // substituted the way training substitutes one - the boosting implementation maps a
+        // non-finite value to 0.0 - which is a temperature no training spectrum had.
+        var wantedTemperatures = new List<MarsFeature>();
+        foreach (MarsFeature feature in MarsFeatures.TemperatureFeatures)
+        {
+            if (calibrator.Features.Contains(feature)) wantedTemperatures.Add(feature);
+        }
+
+        bool modelWantsTemperature = wantedTemperatures.Count > 0;
 
         if (modelWantsTemperature && temperatureDirectory is null)
         {
-            Log.Warn(
-                "This model was trained with the RF temperature features, but no " +
-                "--temperature-dir was given. They will be treated as missing for every " +
-                "spectrum. Pass the directory holding the RFA2-/RFC2- CSVs to use them.");
+            Log.Warn(calibrator.Fallback is null
+                ? "This model was trained with the RF temperature features, but no " +
+                  "--temperature-dir was given. They will be treated as missing for every " +
+                  "spectrum. Pass the directory holding the temperature CSVs to use them."
+                : "This model was trained with the RF temperature features, but no " +
+                  "--temperature-dir was given, so every file is corrected with its fallback " +
+                  "model, fitted without them. Pass the directory holding the temperature " +
+                  "CSVs to use the full model.");
         }
 
         var stopwatch = Stopwatch.StartNew();
@@ -132,15 +140,20 @@ public static class ApplyCommand
             // because a directory can hold the RFA2 log for a run and not the RFC2.
             if (temperatures is not null)
             {
-                if (wantsRfa2 && temperatures.Rfa2 is null) WarnMissingLog(file, "RFA2");
-                if (wantsRfc2 && temperatures.Rfc2 is null) WarnMissingLog(file, "RFC2");
+                foreach (MarsFeature feature in wantedTemperatures)
+                {
+                    if (temperatures.Get(feature) is null)
+                        WarnMissingLog(file, MarsFeatures.TemperatureSourceOf(feature)!, calibrator.Fallback is not null);
+                }
             }
+
+            MzCalibrator forRun = calibrator.For(temperatures);
 
             string outputFile = CorrectedFileWriter.OutputPathFor(file, outputDirectory, outputFormat);
 
             Log.Info($"Calibrating: {Path.GetFileName(file)} -> {Path.GetFileName(outputFile)}");
             CorrectedFileWriter.Write(
-                outputFormat, source, outputFile, calibrator, correctionOptions, temperatures, threads);
+                outputFormat, source, outputFile, forRun, correctionOptions, temperatures, threads);
 
             if (!validate) continue;
 
@@ -172,9 +185,11 @@ public static class ApplyCommand
         return failures > 0 ? Program.ExitOutputValidationFailure : Program.ExitSuccess;
     }
 
-    private static void WarnMissingLog(string file, string generator) =>
+    private static void WarnMissingLog(string file, string generator, bool hasFallback) =>
         Log.Warn(
             $"No {generator} temperature log matched {Path.GetFileName(file)}, but the model uses " +
-            $"{generator.ToLowerInvariant()}_temp. That feature will be treated as missing for " +
-            "every spectrum in this run.");
+            $"{generator.ToLowerInvariant()}_temp. " +
+            (hasFallback
+                ? "This run is corrected with the model's fallback, fitted without the temperature features."
+                : "That feature will be treated as missing for every spectrum in this run."));
 }

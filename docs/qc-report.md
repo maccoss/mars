@@ -156,12 +156,38 @@ therefore correctable at all:
 
 Empty cells are simply where no fragment matched.
 
+## Error by input file
+
+*Shown when there is more than one input file.*
+
+One row per file: the bar is the median error, the box the middle half of the fragments, the
+whiskers the 10th to 90th percentile, with the number of matches on the right. `calibrate`
+draws each file before (red) and after (blue) correction; `qc` draws the error as measured.
+
+The pooled figures average over the files, and a file that sits apart disappears into that
+average. Read it for:
+
+- **Boxes at different offsets before correction** - each file needs correcting differently.
+  A model can only learn that if one of its features tells the files apart, and a feature
+  that does so only by naming the run, such as acquisition time, will not carry over to a
+  new run.
+- **A box still off zero, or wider than the rest, after correction** - a file the model fits
+  worse than the others. These are the files the model was fitted to, so this is the
+  optimistic view; `--cv-by-file` scores each file with a model that never saw it.
+
 ## Cross-validation
 
 *`calibrate` only.*
 
-Per-fold accuracy, the pooled out-of-fold figure, and the spread across folds. Folds are
-split by peptide, so every row was scored by a model that never saw its peptide.
+Per-fold accuracy, the pooled out-of-fold figure, and the spread across folds. By default the
+folds are split by peptide, so every row was scored by a model that never saw its peptide.
+
+With `--cv-by-file` there is one fold per input file instead, labelled with the file it held
+out, and every row was scored by a model fitted to the other files only. That is the honest
+estimate for `mars apply` on a new run: peptide folds still draw their held-out rows from the
+same runs, so anything that tells the runs apart - a run's own offset, its acquisition time -
+helps a peptide fold and is of no use on a run the model has not seen. When the two disagree,
+the by-file figure is the one to believe for reuse.
 
 Read the **spread** row, and the two figures below the table that plot it. One held-out
 number tells you how the model did on one split; five tell you whether that number was
@@ -218,27 +244,64 @@ A feature near zero is carrying no weight. On the reference Stellar cohort the t
 temperature features score below 0.01 each - which is why the advice is that temperature
 logs are worth using when you have them and not worth chasing when you do not.
 
+## Instrument temperatures
+
+*Shown when `--temperature-dir` was given.*
+
+One figure per sensor that had a log for at least one file: the reading across the run, one
+line per file, colored by input order from dark to light, so a drift across a batch shows as
+a gradient. The caption gives two numbers - the largest range within any one run, and how far
+the per-run median moves between runs (both between the 1st and 99th percentile, so a single
+glitched reading does not set them) - and how many files had a log.
+
+Those two numbers are what a temperature can offer the model. Movement within a run can follow
+drift along the gradient. Movement between runs can only tell the runs apart, which helps a new
+run only if its temperature falls inside the range seen here. A sensor that moves by a few
+tenths of a degree carries nothing either way. Every sensor that was loaded is drawn, including
+one left out of the model because some file had no log for it.
+
 ## Error against each feature
 
-One figure per active feature, before and after correction side by side. Color is the
-**fragment count** per cell - dark purple through green to yellow - and the
-line over it is the **median error per column**.
+One figure per active feature, before and after correction side by side. Each panel is a
+density of mass error against the feature, colored on the viridis ramp from dark purple to
+yellow, with empty cells left white, and the line over it is the **median error per
+column**.
 
-The count scale is viridis rather than a single-hue ramp because a monochrome ramp has one
-usable dimension and spends most of it on pale values, so the dense core and the sparse tail
-end up looking alike. Counts map onto it as a power law (`count / peak` to the 0.4, as in
-matplotlib's `PowerNorm`) rather than linearly or logarithmically. Linear leaves one bright
-cell in a dark field, since the core of these densities runs orders of magnitude above the
-tails; a log overcorrects, pushing most of the core to the yellow end so that the structure
-inside it - the part worth looking at - washes out. Each panel is normalized to its own busiest cell: correcting
-concentrates the distribution, so on a shared scale the before panel would flatten to nearly
-empty and the structure that motivated the correction would vanish from the figure. Both
-panels do share one vertical range, because the after panel being visibly tighter is the
-result.
+The color is the number of fragments in a cell, on a **square-root scale over the whole
+panel**, read off the bar to the right in fragments per cell. Both panels share that scale
+and one vertical range, because the after panel being visibly tighter is the result. The
+square root lifts the sparse cells enough to show the shape of the cloud without letting
+them compete with its core: on a linear scale only the core shows, and on a log scale the
+sparse tail looks as substantial as the core. Scaling each column to its own busiest cell
+was tried and dropped: it showed where the error sat within a column, but drew a thin column
+as brightly as a full one and hid where the fragments actually were.
 
-Read the line first. The density shows where the fragments are, which is worth knowing -
-it says which part of the axis the trend is actually supported by - but the median line is
-the trend the model has to capture.
+The median line breaks over any column with fewer than 100 fragments, where a median would
+be noise. It is cased, a dark stroke under a white one, so it reads over both the white of an
+empty cell and the bright core of the cloud.
+
+**Log axes.** Most of the space-charge features are ion counts or ratios of them. They span
+several orders of magnitude with a long, thin upper tail, so on a linear axis nearly every
+fragment lands in the first few columns: on the reference Stellar runs, 80-94% of the
+fragments of these features fell in the first 5 of 72 columns. A feature is drawn on a log
+axis when it is non-negative and 90% of its fragments sit in the lowest 30% of a linear
+one; the axis label then says "(log scale)", and the axis is `log10` of the positive values,
+ticked at decades in the feature's own units. The neighbor features are also exactly zero
+whenever there is no neighboring peak, often for a quarter of the fragments or more, and a
+log axis has no place for them. Those rows are drawn as a narrow **zero column** to the left
+of the axis, labelled 0, with a dot at their median error. The zero column is colored against
+its own busiest cell rather than the panel's - every zero lands in that one column, and on the
+panel's scale it would be solid color whenever zeros are common - so compare its shape and
+its dot with the rest of the panel, not its brightness. Features that already spread across
+their axis - m/z, the log intensities, time, injection time piled at its maximum - stay
+linear.
+
+Some structure in the density is the acquisition, not the error. On Stellar gas-phase
+fractionation runs the precursor m/z panel shows dark vertical stripes at every 25 Th:
+the method places extra isolation windows there, so those precursor values carry about
+twice the spectra of their neighbors.
+
+Read the line first.
 
 - **A sloped or curved line in the left panel** is a real dependence, and the model should
   be flattening it.
@@ -250,9 +313,6 @@ the trend the model has to capture.
 After `qc` there is only the one line, and it is read as a forecast: a sloped line is a
 dependence a model could exploit, and a panel full of flat lines is a warning that there
 may be little for one to learn.
-
-A column with fewer than 20 rows is skipped rather than plotted, because a median over a
-handful of points reads as signal when it is noise.
 
 The panels cover every feature that was available, so the set changes with the data: no
 injection time in the file means no injection-time panels, and temperature panels appear

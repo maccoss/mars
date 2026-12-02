@@ -349,7 +349,7 @@ mars qc --mzml-dir runs/ --library lib.blib --by-file
 | `--prism-report <path>` | Skyline PRISM report, `.csv` or `.parquet`. `--prism-csv` is an accepted alias |
 | `--library <path>` | `.blib`, DIA-NN library parquet (whatever `--out-lib` named it, e.g. `lib.parquet` or `report-lib.parquet`), or a Skyline PRISM report |
 | `--diann-report <path>` | DIA-NN `report.parquet`, for per-run RT windows |
-| `--temperature-dir <dir>` | Directory of `RFA2-`/`RFC2-` temperature CSVs |
+| `--temperature-dir <dir>` | Directory of `RFA1-`/`RFA2-`/`RFC1-`/`RFC2-` temperature CSVs. Used only for ion trap MS2; ignored with a warning when any file's MS2 is Orbitrap or Astral |
 | `--resolution <mode>` | `unit`, `hram` or `auto` (default `auto`) |
 | `--tolerance <Th>` | Fragment tolerance in Th (default 0.3, or from `--resolution`) |
 | `--tolerance-ppm <ppm>` | Fragment tolerance in ppm; overrides `--tolerance` |
@@ -394,7 +394,7 @@ mars calibrate --mzml-dir runs/ --prism-report report.csv --output-dir corrected
 | `--prism-report <path>` | Skyline PRISM report, `.csv` or `.parquet` (theoretical `Product Mz`). Recommended. `--prism-csv` is an accepted alias |
 | `--library <path>` | `.blib`, DIA-NN library parquet (whatever `--out-lib` named it, e.g. `lib.parquet` or `report-lib.parquet`), or a Skyline PRISM report |
 | `--diann-report <path>` | DIA-NN `report.parquet`, for per-run RT windows |
-| `--temperature-dir <dir>` | Directory of `RFA2-`/`RFC2-` temperature CSVs |
+| `--temperature-dir <dir>` | Directory of `RFA1-`/`RFA2-`/`RFC1-`/`RFC2-` temperature CSVs. Used only for ion trap MS2; ignored with a warning when any file's MS2 is Orbitrap or Astral |
 
 Files can also be passed as bare arguments. All the input files are matched and trained on
 together, which is the point: one model over the whole cohort sees more of the error
@@ -424,6 +424,8 @@ surface than one model per file.
 | `--robust <mode>` | `trim` | Second pass over rows the first could not explain: `trim`, `huber`, or `none` |
 | `--robust-sigma <x>` | 3 | Residual threshold for `--robust`, in robust sigma. 0 disables the second pass |
 | `--cv-folds <n>` | 5 | Cross-validation folds, split by peptide. 0 trains a single model |
+| `--cv-by-file` | off | Cross-validate one input file at a time instead: each fold is scored on a run its model never saw, which is what `mars apply` faces. Needs two or more files; replaces `--cv-folds` |
+| `--acquisition-time` | off | Use acquisition time as a feature. Off by default because it does not transfer to a run acquired later, and across runs it lets the model fit one offset per run |
 | `--validation-split <x>` | 0.2 | Held-out fraction, used only when `--cv-folds 0` |
 | `--max-training-rows <n>` | no cap | Cap training rows by even stride |
 | `--min-training-rows <n>` | 1000 | Refuse to fit below this many matches (exit 2) |
@@ -493,17 +495,25 @@ an `absolute_time` offset, and the feature list it was trained on; loading a mod
 features do not match what the extractor produces is a hard error rather than a silent
 mismatch.
 
-A model trained with the RF temperature features, applied without `--temperature-dir`, says
-so. The run still completes - the missing features are substituted the way training substitutes
-a missing one - but two of them are then pinned to a value no real spectrum produced, and
-nothing in the output would tell you:
+A model trained with RF temperature features also carries a **fallback**: the same correction
+fitted without them. A run whose temperature log is missing - no `--temperature-dir`, or no CSV
+in it for that run - is corrected with the fallback, and the log says which:
 
 ```
-WARNING: This model was trained with the RF temperature features, but no --temperature-dir was
-given. They will be treated as missing for every spectrum.
+WARNING: No RFA2 temperature log matched run.mzML, but the model uses rfa2_temp. This run is
+corrected with the model's fallback, fitted without the temperature features.
 ```
 
-The same is said per file when a directory was given but no CSV matches that run.
+A missing temperature cannot be filled in sensibly. The boosting implementation maps a missing
+value to 0.0, a temperature no training spectrum had, and the trees then apply the correction
+for the coldest spectra they saw; a guess such as the training median is in range but still a
+guess, applied with full confidence. A model fitted without the feature is what the data says
+when the temperature is unknown. Models saved before fallbacks existed have none, and still get
+the 0.0 substitution, with the old warning.
+
+At calibration, a temperature feature is used only if every input file has its log. A feature
+some files lack is left out, with a warning, rather than used: training drops rows with a
+missing feature, so the files without the log would otherwise be dropped from the fit whole.
 
 The judgement call is whether "the same conditions" still holds. The instrument's
 calibration drifts, which is the entire premise of the tool, so a model from three months

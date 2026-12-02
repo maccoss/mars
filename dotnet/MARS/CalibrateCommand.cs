@@ -66,6 +66,8 @@ public static class CalibrateCommand
             Seed = args.Int("seed") ?? 42,
             ValidationSplit = args.Double("validation-split") ?? 0.2,
             CvFolds = args.Int("cv-folds") ?? 5,
+            CvByRun = args.Flag("cv-by-file"),
+            UseAcquisitionTime = args.Flag("acquisition-time"),
             Robust = ParseRobust(args.String("robust")),
             RobustSigma = args.Double("robust-sigma") ?? 3.0,
             MaxTrainingRows = args.Int("max-training-rows") ?? 0,
@@ -127,7 +129,7 @@ public static class CalibrateCommand
         var sourceByFile = new Dictionary<string, ISpectrumSource>(StringComparer.OrdinalIgnoreCase);
 
         bool anyTemperature = false;
-        bool anyRfa2 = false, anyRfc2 = false;
+        var filesWithTemperature = new Dictionary<MarsFeature, int>();
         foreach (string file in mzmlFiles)
         {
             sourceByFile[file] = SpectrumSources.Open(file);
@@ -137,8 +139,10 @@ public static class CalibrateCommand
                 TemperatureSet temperatures = TemperatureCsvReader.Find(file, temperatureDirectory, Log.Info);
                 temperatureByFile[file] = temperatures;
                 anyTemperature |= !temperatures.IsEmpty;
-                anyRfa2 |= temperatures.Rfa2 is not null;
-                anyRfc2 |= temperatures.Rfc2 is not null;
+                foreach (MarsFeature feature in temperatures.Features)
+                {
+                    filesWithTemperature[feature] = filesWithTemperature.GetValueOrDefault(feature) + 1;
+                }
             }
         }
 
@@ -181,11 +185,23 @@ public static class CalibrateCommand
 
         ResolutionMode resolution = ResolutionMode.Resolve(args, analyzer, matchOptions, Log.Info);
 
-        MarsFeature[] collect = FragmentMatcher.CollectedFeatures(injectionTimeUse, anyRfa2, anyRfc2);
+        // The temperature CSVs are the RF generator sensors of a linear ion trap, so they
+        // describe the MS2 spectra only when the trap recorded them. Dropped here, before
+        // matching, so they reach neither the model, the correction nor the report.
+        if (temperatureByFile.Count > 0
+            && TemperaturesDoNotApply(mzmlFiles, f => sourceByFile[f].Analyzer))
+        {
+            temperatureByFile.Clear();
+            filesWithTemperature.Clear();
+        }
+
+        HashSet<MarsFeature> temperatureFeatures = TemperaturesInEveryFile(filesWithTemperature, mzmlFiles.Count);
+        MarsFeature[] collect = FragmentMatcher.CollectedFeatures(injectionTimeUse, temperatureFeatures);
         var table = new MatchTable(collect, keepDetail: keepDetail);
         var matcher = new FragmentMatcher(library, matchOptions);
         var shiftByFile = new Dictionary<string, double>(mzmlFiles.Count);
         var placementByFile = new Dictionary<string, WindowPlacement>(mzmlFiles.Count);
+        var rowsByFile = new List<int>(mzmlFiles.Count);
 
         foreach (string file in mzmlFiles)
         {
@@ -205,6 +221,7 @@ public static class CalibrateCommand
             }
 
             Log.Info($"  {spectra:N0} MS2 spectra, {table.Count - before:N0} fragment matches");
+            rowsByFile.Add(table.Count - before);
             placementByFile[file] =
                 CheckPlacement(table, matchOptions, before, shift, Path.GetFileName(file));
         }
@@ -252,7 +269,19 @@ public static class CalibrateCommand
 
         // ---- Train -------------------------------------------------------------------
         Log.Info("Training calibration model...");
-        MzCalibrator calibrator = MzCalibrator.Fit(table, calibrationOptions, absoluteTimeOffset, Log.Info);
+        int[]? runOfRow = null;
+        if (calibrationOptions.CvByRun)
+        {
+            runOfRow = new int[table.Count];
+            int row = 0;
+            for (int run = 0; run < rowsByFile.Count; run++)
+            {
+                for (int k = 0; k < rowsByFile[run]; k++) runOfRow[row++] = run;
+            }
+        }
+
+        MzCalibrator calibrator = MzCalibrator.Fit(
+            table, calibrationOptions, absoluteTimeOffset, Log.Info, runOfRow);
         TrainingStatistics stats = calibrator.Statistics!;
 
         Log.Info($"  train MAE {stats.TrainMae:F4} Th, RMSE {stats.TrainRmse:F4} Th");
@@ -281,7 +310,7 @@ public static class CalibrateCommand
         {
             QcHtmlReport.Write(
                 htmlReportPath,
-                BuildReportData(table, calibrator),
+                BuildReportData(table, calibrator, mzmlFiles, rowsByFile, temperatureByFile),
                 stats,
                 matcher.Statistics,
                 mzmlFiles,
@@ -520,6 +549,73 @@ public static class CalibrateCommand
         _ => "unrecognized",
     };
 
+    /// <summary>
+    /// True, with a warning, when any file's MS2 spectra were recorded by something other
+    /// than a linear ion trap. The temperature features are the trap's RF generator sensors,
+    /// so they belong only to ion trap MS2. The Orbitrap and Astral analyzers are
+    /// temperature-regulated and the instrument may already correct for what is left; on test
+    /// runs neither their own sensors nor the trap's lowered the leave-one-file-out error.
+    /// </summary>
+    internal static bool TemperaturesDoNotApply(
+        IReadOnlyList<string> files, Func<string, MassAnalyzerClass> analyzerOf)
+    {
+        if (FirstHighResolutionFile(files, analyzerOf) is not string notTrap) return false;
+
+        Log.Warn(
+            $"{Path.GetFileName(notTrap)} records its MS2 spectra with a high-resolution analyzer, " +
+            "so --temperature-dir is ignored. The temperature features are the linear ion trap's " +
+            "RF generator sensors and are used only for ion trap MS2 data; Orbitrap and Astral " +
+            "analyzers regulate their own temperature, and on test runs neither their sensors " +
+            "nor the trap's lowered the error.");
+        return true;
+    }
+
+    /// <summary>
+    /// The first file whose MS2 spectra were recorded by a high-resolution analyzer, or null
+    /// when every file is ion trap or unknown. Unknown is let through: a file that does not say
+    /// is more likely an older trap conversion than an Orbitrap, and the user chose to pass
+    /// the temperatures.
+    /// </summary>
+    internal static string? FirstHighResolutionFile(
+        IReadOnlyList<string> files, Func<string, MassAnalyzerClass> analyzerOf)
+    {
+        foreach (string file in files)
+        {
+            if (analyzerOf(file) == MassAnalyzerClass.HighResolution) return file;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The temperature features every input file has a log for. A feature only some files
+    /// can supply is left out rather than used: training drops a row with a missing feature,
+    /// so the files without the log would be dropped whole, and the model would then be
+    /// fitted to only part of the cohort it is meant to correct.
+    /// </summary>
+    internal static HashSet<MarsFeature> TemperaturesInEveryFile(
+        IReadOnlyDictionary<MarsFeature, int> filesWithTemperature, int fileCount)
+    {
+        var usable = new HashSet<MarsFeature>();
+        foreach (MarsFeature feature in MarsFeatures.TemperatureFeatures)
+        {
+            int count = filesWithTemperature.GetValueOrDefault(feature);
+            if (count == 0) continue;
+            if (count == fileCount)
+            {
+                usable.Add(feature);
+                continue;
+            }
+
+            Log.Warn(
+                $"{MarsFeatures.TemperatureSourceOf(feature)} temperature logs were found for {count} of " +
+                $"{fileCount} files, so {MarsFeatures.NameOf(feature)} is not used. A feature has to be " +
+                "known for every file the model is fitted to.");
+        }
+
+        return usable;
+    }
+
     internal static InjectionTimeUse ProbeInjectionTime(ISpectrumSource source)
     {
         const int sample = 500;
@@ -605,7 +701,9 @@ public static class CalibrateCommand
     /// millions of rows. <see cref="GrowableArray{T}.Items"/> can be longer than the row
     /// count, so every span is bounded by <c>table.Count</c>.
     /// </remarks>
-    private static QcHtmlReport.Data BuildReportData(MatchTable table, MzCalibrator calibrator)
+    private static QcHtmlReport.Data BuildReportData(
+        MatchTable table, MzCalibrator calibrator, IReadOnlyList<string> files,
+        IReadOnlyList<int> rowsByFile, IReadOnlyDictionary<string, TemperatureSet> temperatureByFile)
     {
         int rows = table.Count;
         double[] before = table.DeltaMz.Items[..rows];
@@ -634,7 +732,44 @@ public static class CalibrateCommand
             ImportanceNames = importanceNames,
             Importance = calibrator.Statistics?.PermutationImportance ?? Array.Empty<double>(),
             CrossValidation = calibrator.CrossValidation,
+            RunNames = RunNames(files),
+            RowsPerRun = rowsByFile,
+            Temperatures = TemperatureTraces(files, temperatureByFile),
         };
+    }
+
+    internal static List<string> RunNames(IReadOnlyList<string> files)
+    {
+        var names = new List<string>(files.Count);
+        foreach (string file in files) names.Add(Path.GetFileName(file));
+        return names;
+    }
+
+    /// <summary>
+    /// Every temperature trace that was loaded, grouped by feature, with the input file it
+    /// belongs to - including a sensor left out of the model because some file lacked it, as
+    /// the report is about the instrument as much as about the model.
+    /// </summary>
+    internal static List<(string Name, IReadOnlyList<(int Run, TemperatureData Trace)> Traces)> TemperatureTraces(
+        IReadOnlyList<string> files, IReadOnlyDictionary<string, TemperatureSet> temperatureByFile)
+    {
+        var result = new List<(string, IReadOnlyList<(int, TemperatureData)>)>();
+        foreach (MarsFeature feature in MarsFeatures.TemperatureFeatures)
+        {
+            var traces = new List<(int, TemperatureData)>();
+            for (int run = 0; run < files.Count; run++)
+            {
+                if (temperatureByFile.TryGetValue(files[run], out TemperatureSet? set)
+                    && set.Get(feature) is TemperatureData trace && trace.Count > 0)
+                {
+                    traces.Add((run, trace));
+                }
+            }
+
+            if (traces.Count > 0) result.Add((MarsFeatures.NameOf(feature), traces));
+        }
+
+        return result;
     }
 
     private static string DescribeTolerance(MatchOptions options) =>
@@ -662,7 +797,8 @@ public static class CalibrateCommand
                                          or a Skyline
                                          PRISM report
                   --diann-report <path>  DIA-NN report.parquet, for per-run RT windows
-                  --temperature-dir <d>  Directory of RFA2-/RFC2- temperature CSVs
+                  --temperature-dir <d>  Directory of RFA1-/RFA2-/RFC1-/RFC2-
+                                         temperature CSVs (ion trap MS2 only)
 
             Matching:
                   --output-format <fmt>  mzML (default), mzXML, mzMLb or mgf. mzML is
@@ -699,6 +835,16 @@ public static class CalibrateCommand
                                          way. The folds estimate what the same correction
                                          would achieve on data it was not fitted to, which
                                          is reported alongside. 0 skips them
+                  --cv-by-file           Cross-validate one input file at a time instead:
+                                         each fold is scored on a file the model never
+                                         saw, which is what mars apply faces on a new
+                                         run. Needs at least two files; replaces
+                                         --cv-folds
+                  --acquisition-time     Use acquisition time as a feature. Off by
+                                         default: a model applied to a later run has
+                                         never seen its time, and across several runs
+                                         the feature lets the model learn one offset
+                                         per run instead of the physics
                   --validation-split <x> Held-out fraction for --cv-folds 0 (default 0.2)
                   --max-training-rows <n>
                                          Cap training rows by even stride (default no cap)

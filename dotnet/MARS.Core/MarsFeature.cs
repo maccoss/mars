@@ -75,12 +75,19 @@ public enum MarsFeature
 
     /// <summary>RFC2 RF-generator temperature at this retention time, degrees C.</summary>
     Rfc2Temp = 21,
+
+    /// <summary>RFA1 RF-generator temperature at this retention time, degrees C.</summary>
+    /// <remarks>Appended after the RFA2/RFC2 pair, so every older model's feature order stands.</remarks>
+    Rfa1Temp = 22,
+
+    /// <summary>RFC1 RF-generator temperature at this retention time, degrees C.</summary>
+    Rfc1Temp = 23,
 }
 
 public static class MarsFeatures
 {
     /// <summary>Total size of the feature vocabulary.</summary>
-    public const int Count = 22;
+    public const int Count = 24;
 
     /// <summary>
     /// Feature names, index-aligned with <see cref="MarsFeature"/>. These strings are the
@@ -110,7 +117,28 @@ public static class MarsFeatures
         "adjacent_ratio_below_2_3",
         "rfa2_temp",
         "rfc2_temp",
+        "rfa1_temp",
+        "rfc1_temp",
     };
+
+    /// <summary>The temperature features, in model order.</summary>
+    public static readonly MarsFeature[] TemperatureFeatures =
+    {
+        MarsFeature.Rfa2Temp, MarsFeature.Rfc2Temp, MarsFeature.Rfa1Temp, MarsFeature.Rfc1Temp,
+    };
+
+    /// <summary>
+    /// The instrument's name for each temperature feature's sensor, index-aligned with
+    /// <see cref="TemperatureFeatures"/>. It is the prefix of the CSV that carries the trace.
+    /// </summary>
+    public static readonly string[] TemperatureSources = { "RFA2", "RFC2", "RFA1", "RFC1" };
+
+    /// <summary>The sensor name for a temperature feature, or null for any other feature.</summary>
+    public static string? TemperatureSourceOf(MarsFeature feature)
+    {
+        int i = Array.IndexOf(TemperatureFeatures, feature);
+        return i < 0 ? null : TemperatureSources[i];
+    }
 
     /// <summary>
     /// Neighbor-density window bounds in Th relative to the reference m/z x, as

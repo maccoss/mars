@@ -237,14 +237,16 @@ needs.
 
 ## RF temperature logs (optional)
 
-Two extra features become available when RF generator temperature traces are supplied:
+Up to four extra features become available when RF generator temperature traces are supplied:
 
 ```bash
 mars calibrate ... --temperature-dir temperature_csvs/
 ```
 
-Files are matched by name: `RFA2-{mzml base name}.csv` and `RFC2-{mzml base name}.csv`,
-exported from Xcalibur as chromatogram CSVs. Lookups are nearest-neighbor in retention time.
+Files are matched by name: `RFA1-`, `RFA2-`, `RFC1-` and `RFC2-{mzml base name}.csv`, exported
+from Xcalibur as chromatogram CSVs. Lookups are nearest-neighbor in retention time. A sensor is
+used only when every input file has its log; a model that uses any carries a fallback for runs
+without them (see `mars apply` in [cli-reference.md](cli-reference.md)).
 
 They contributed little on the reference cohort (importance below 0.01 each), so this is
 worth having when the logs exist and not worth chasing when they do not.

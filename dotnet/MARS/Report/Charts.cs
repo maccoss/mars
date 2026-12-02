@@ -1,5 +1,5 @@
 // Copyright (c) University of Washington 2026. Licensed under the MIT License.
-// The four chart types the QC report uses.
+// The chart types the QC report uses.
 
 using System;
 using System.Collections.Generic;
@@ -247,17 +247,18 @@ public static class Charts
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Colored by fragment count on a viridis ramp, which is what carries the information
-    /// here: a monochrome ramp has one usable dimension and spends most of it on pale
-    /// values, so the dense core and the sparse tail look much the same. Dark purple through
-    /// green to yellow separates two orders of magnitude legibly, and stays legible printed
-    /// in grayscale because it also rises monotonically in lightness.
+    /// Colored on a square-root scale over the whole panel, on the viridis ramp, with empty
+    /// cells left white. The square root lifts the sparse cells enough to show the shape of
+    /// the cloud without letting them compete with its core, and one scale for the whole
+    /// panel keeps the color meaning a number of fragments, read off the bar beside the
+    /// panels. Both panels share that scale, so the after panel being visibly tighter is the
+    /// result. Viridis is perceptually near-uniform and rises monotonically in lightness, so
+    /// it survives being printed in grayscale.
     /// </para>
     /// <para>
-    /// Each panel is normalized to its own peak rather than to a shared one. Correcting
-    /// concentrates the distribution, so the after panel's peak is several times the before
-    /// panel's; on a shared scale the before panel would flatten to near-empty and the
-    /// structure that motivated the correction would disappear from the figure.
+    /// Features that would crowd into one corner of a linear axis are drawn on a log axis,
+    /// with the rows that are exactly zero as a column of their own beside it; see
+    /// <see cref="FeatureScale"/>.
     /// </para>
     /// </remarks>
     public static string FeatureVersusErrorPair(
@@ -269,8 +270,8 @@ public static class Charts
         if (feature.Length == 0) return Empty(svg, "No matched fragments.");
 
         bool paired = after.Length == before.Length;
-        double xLow = Percentile(feature, 0.002);
-        double xHigh = Percentile(feature, 0.998);
+        FeatureScale scale = FeatureScale.For(feature);
+        ReadOnlySpan<double> position = scale.Positions(feature);
 
         // One vertical range for both panels: the after panel being visibly tighter is the
         // result, and rescaling it away would hide exactly that.
@@ -279,100 +280,186 @@ public static class Charts
         const int top = 46;
         const int bottom = 64;
         const int gap = 24;
-        const int barWidth = 58;
+        const int barWidth = 74;
         int panelWidth = paired
             ? (Width - Left - Right - gap - barWidth) / 2
             : Width - Left - Right - barWidth;
         int panelHeight = height - top - bottom;
 
-        int beforePeak = DrawDensityPanel(
-            svg, feature, before, xLow, xHigh, limit, xBins, yBins,
-            Left, top, panelWidth, panelHeight, paired ? "Before correction" : "As measured",
-            featureName, showY: true, unit: unit);
+        DensityGrid gridBefore = DensityGrid.Of(feature, position, before, scale, limit, xBins, yBins);
+        DensityGrid? gridAfter = paired
+            ? DensityGrid.Of(feature, position, after, scale, limit, xBins, yBins)
+            : null;
+        int peak = Math.Max(gridBefore.Peak, gridAfter?.Peak ?? 0);
 
-        int afterPeak = 0;
-        if (paired)
+        string axisLabel = scale.IsLog ? featureName + " (log scale)" : featureName;
+
+        DrawDensityPanel(
+            svg, gridBefore, peak, position, before, scale, limit,
+            Left, top, panelWidth, panelHeight, paired ? "Before correction" : "As measured",
+            axisLabel, showY: true, unit: unit);
+
+        if (gridAfter is not null)
         {
-            afterPeak = DrawDensityPanel(
-                svg, feature, after, xLow, xHigh, limit, xBins, yBins,
+            DrawDensityPanel(
+                svg, gridAfter, peak, position, after, scale, limit,
                 Left + panelWidth + gap, top, panelWidth, panelHeight, "After correction",
-                featureName, showY: false, unit: unit);
+                axisLabel, showY: false, unit: unit);
         }
 
-        ViridisBar(svg, Width - Right - barWidth + 10, top, panelHeight, beforePeak, afterPeak, paired);
+        CountBar(svg, Width - Right - barWidth + 14, top, panelHeight, peak);
         return svg.ToString();
     }
 
-    /// <summary>
-    /// Exponent for the density color ramp, as in matplotlib's PowerNorm. Below 1 it lifts
-    /// sparse cells; the further below, the more of the ramp goes to the sparse end.
-    /// </summary>
-    private const double DensityGamma = 0.4;
+    /// <summary>Exponent for the density color ramp: 0.5 is a square-root scale.</summary>
+    private const double DensityGamma = 0.5;
 
-    /// <summary>Draws one density panel and returns the count in its busiest cell.</summary>
-    private static int DrawDensityPanel(
-        Svg svg, ReadOnlySpan<double> feature, ReadOnlySpan<double> error,
-        double xLow, double xHigh, double limit, int xBins, int yBins,
-        double left, double top, double width, double height,
-        string title, string featureName, bool showY, string unit)
+    /// <summary>
+    /// Fewest fragments a column needs before its median is drawn, and the zero column
+    /// before its median dot is.
+    /// </summary>
+    /// <remarks>
+    /// A median through a column of a dozen rows is noise, and a trend line drawn through
+    /// noise reads as signal.
+    /// </remarks>
+    internal const int MinimumColumnRows = 100;
+
+    /// <summary>Width in pixels of the zero column, and of the gap between it and the axis.</summary>
+    private const int ZeroColumnWidth = 10;
+
+    private const int ZeroColumnGap = 10;
+
+    /// <summary>Fragment counts per cell of one density panel.</summary>
+    private sealed class DensityGrid
     {
-        var counts = new int[xBins * yBins];
-        int peak = 0;
-        for (int i = 0; i < feature.Length; i++)
+        private DensityGrid(int xBins, int yBins)
         {
-            int cx = Bucket(feature[i], xLow, xHigh, xBins);
-            int cy = Bucket(error[i], -limit, limit, yBins);
-            if (cx < 0 || cy < 0) continue;
-            peak = Math.Max(peak, ++counts[(cy * xBins) + cx]);
+            XBins = xBins;
+            YBins = yBins;
+            Counts = new int[xBins * yBins];
+            ZeroCounts = new int[yBins];
+            ColumnRows = new int[xBins];
         }
+
+        public int XBins { get; }
+
+        public int YBins { get; }
+
+        /// <summary>Row-major counts, <c>[y * XBins + x]</c>, y rising with the error.</summary>
+        public int[] Counts { get; }
+
+        /// <summary>Counts for the rows whose feature is exactly zero, on a log axis.</summary>
+        public int[] ZeroCounts { get; }
+
+        public int[] ColumnRows { get; }
+
+        /// <summary>The errors of the zero rows, for their median.</summary>
+        public List<double> ZeroErrors { get; } = new();
+
+        /// <summary>The busiest cell of the main area; the zero column is not counted.</summary>
+        /// <remarks>
+        /// A feature can be zero for a third of the rows, and every one of them lands in the
+        /// one column, so letting that column set the scale would wash out the rest. It is
+        /// scaled on its own instead.
+        /// </remarks>
+        public int Peak { get; private set; }
+
+        public static DensityGrid Of(
+            ReadOnlySpan<double> feature, ReadOnlySpan<double> position, ReadOnlySpan<double> error,
+            FeatureScale scale, double limit, int xBins, int yBins)
+        {
+            var grid = new DensityGrid(xBins, yBins);
+            for (int i = 0; i < position.Length; i++)
+            {
+                int cy = Bucket(error[i], -limit, limit, yBins);
+                if (scale.HasZeros && feature[i] == 0)
+                {
+                    grid.ZeroErrors.Add(error[i]);
+                    if (cy >= 0) grid.ZeroCounts[cy]++;
+                    continue;
+                }
+
+                int cx = Bucket(position[i], scale.Low, scale.High, xBins);
+                if (cx < 0) continue;
+                grid.ColumnRows[cx]++;
+                if (cy >= 0) grid.Counts[(cy * xBins) + cx]++;
+            }
+
+            foreach (int count in grid.Counts) grid.Peak = Math.Max(grid.Peak, count);
+            return grid;
+        }
+    }
+
+    /// <summary>Draws one density panel: the cells, the median line, the axes.</summary>
+    private static void DrawDensityPanel(
+        Svg svg, DensityGrid grid, int peak,
+        ReadOnlySpan<double> position, ReadOnlySpan<double> error,
+        FeatureScale scale, double limit,
+        double left, double top, double width, double height,
+        string title, string axisLabel, bool showY, string unit)
+    {
+        int xBins = grid.XBins, yBins = grid.YBins;
+        double mainLeft = scale.HasZeros ? left + ZeroColumnWidth + ZeroColumnGap : left;
+        double mainWidth = left + width - mainLeft;
+        double scaleFor = Math.Max(1, peak);
 
         var pixels = new byte[xBins * yBins * 3];
-        for (int i = 0; i < pixels.Length; i += 3)
+        for (int cy = 0; cy < yBins; cy++)
         {
-            // Empty stays white, as in the reference figures: an empty cell is an absence of
-            // data, not the low end of a density.
-            pixels[i] = 255;
-            pixels[i + 1] = 255;
-            pixels[i + 2] = 255;
+            for (int cx = 0; cx < xBins; cx++)
+            {
+                SetPixel(pixels, xBins, cx, yBins - 1 - cy, DensityColor(grid.Counts[(cy * xBins) + cx], scaleFor));
+            }
         }
 
-        for (int i = 0; i < counts.Length; i++)
-        {
-            if (counts[i] == 0) continue;
-
-            // A power law rather than a log or a straight fraction. Straight fraction leaves
-            // one bright cell in a dark field, because the core of a density like this runs
-            // orders of magnitude above its tails. A log overcorrects: with a peak of 2,854 it
-            // puts a 500-count cell at 0.78 of the ramp, so most of the core saturates to
-            // yellow and the structure inside it - which is the part worth looking at - is
-            // flattened. The exponent below puts that same cell at 0.50, keeping the top of
-            // the ramp for cells actually near the peak while still lifting the sparse tail
-            // clear of black.
-            double t = peak > 0 ? Math.Pow((double)counts[i] / peak, DensityGamma) : 0;
-            int cy = i / xBins, cx = i % xBins;
-            SetPixel(pixels, xBins, cx, yBins - 1 - cy, Viridis(t));
-        }
-
-        svg.Image(left, top, width, height, Png.DataUri(pixels, xBins, yBins));
-        svg.Rect(left, top, width, 1, Axis0);
-        svg.Rect(left, top + height, width, 1, Axis0);
-        svg.Rect(left, top, 1, height, Axis0);
-        svg.Rect(left + width, top, 1, height, Axis0);
-        svg.Text(left + (width / 2), top - 12, title, anchor: "middle", size: 16, bold: true);
+        svg.Image(mainLeft, top, mainWidth, height, Png.DataUri(pixels, xBins, yBins));
+        Outline(svg, mainLeft, top, mainWidth, height);
 
         var y = new Axis(-limit, limit, top, top + height, invert: true);
-        var x = new Axis(xLow, xHigh, left, left + width);
-        svg.Line(left, y.Map(0), left + width, y.Map(0), "#ffffff", 1.2, "4 3");
-        MedianTrend(svg, feature, error, x, y, xLow, xHigh, xBins, left, left + width);
+        var x = new Axis(scale.Low, scale.High, mainLeft, mainLeft + mainWidth);
 
-        foreach (double tick in x.Ticks(4))
+        if (scale.HasZeros)
+        {
+            // Scaled to its own busiest cell: every zero row lands in this one column, so on
+            // the panel's scale it would be solid dark whenever zeros are common, and its
+            // shape - the part worth seeing - would be lost.
+            int zeroPeak = 1;
+            foreach (int count in grid.ZeroCounts) zeroPeak = Math.Max(zeroPeak, count);
+
+            var column = new byte[yBins * 3];
+            for (int cy = 0; cy < yBins; cy++)
+            {
+                SetPixel(column, 1, 0, yBins - 1 - cy, DensityColor(grid.ZeroCounts[cy], zeroPeak));
+            }
+
+            svg.Image(left, top, ZeroColumnWidth, height, Png.DataUri(column, 1, yBins));
+            Outline(svg, left, top, ZeroColumnWidth, height);
+            svg.Line(left, y.Map(0), left + ZeroColumnWidth, y.Map(0), Axis0, 1, "3 3");
+            svg.Line(left + (ZeroColumnWidth / 2.0), top + height, left + (ZeroColumnWidth / 2.0), top + height + 4, Axis0, 1);
+            svg.Text(left + (ZeroColumnWidth / 2.0), top + height + 16, "0", anchor: "middle", size: 13, fill: Muted);
+
+            if (grid.ZeroErrors.Count >= MinimumColumnRows)
+            {
+                grid.ZeroErrors.Sort();
+                double median = grid.ZeroErrors[grid.ZeroErrors.Count / 2];
+                svg.Circle(left + (ZeroColumnWidth / 2.0), y.Map(Math.Clamp(median, -limit, limit)), 3.4,
+                    "#1a1d21", "stroke=\"#ffffff\" stroke-width=\"1.2\"");
+            }
+        }
+
+        svg.Text(left + (width / 2), top - 12, title, anchor: "middle", size: 16, bold: true);
+
+        svg.Line(mainLeft, y.Map(0), mainLeft + mainWidth, y.Map(0), Axis0, 1, "4 3");
+        MedianTrend(svg, position, error, grid.ColumnRows, x, y, scale.Low, scale.High, xBins);
+
+        foreach ((double tick, string label) in scale.Ticks(mainWidth))
         {
             double px = x.Map(tick);
             svg.Line(px, top + height, px, top + height + 4, Axis0, 1);
-            svg.Text(px, top + height + 16, x.Format(tick), anchor: "middle", size: 13, fill: Muted);
+            svg.Text(px, top + height + 16, label, anchor: "middle", size: 13, fill: Muted);
         }
 
-        svg.Text(left + (width / 2), top + height + 34, featureName, anchor: "middle", size: 15);
+        svg.Text(left + (width / 2), top + height + 34, axisLabel, anchor: "middle", size: 15);
 
         if (showY)
         {
@@ -385,69 +472,95 @@ public static class Charts
 
             svg.Text(13, top + (height / 2), $"mass error ({unit})", anchor: "middle", size: 15, rotate: -90);
         }
+    }
 
-        return peak;
+    private static void Outline(Svg svg, double left, double top, double width, double height)
+    {
+        svg.Rect(left, top, width, 1, Axis0);
+        svg.Rect(left, top + height, width, 1, Axis0);
+        svg.Rect(left, top, 1, height, Axis0);
+        svg.Rect(left + width, top, 1, height, Axis0);
     }
 
     /// <summary>
     /// Median error per column, drawn over the density.
     /// </summary>
     /// <remarks>
-    /// Cased - a dark stroke under a white one - because viridis runs from near-black to
-    /// near-yellow and no single color reads against both ends of it.
+    /// Cased - a dark stroke under a white one - so it reads over both the white of an empty
+    /// cell and the dark core of the cloud. Broken over columns with too few rows for a
+    /// median to mean anything, rather than bridged across them.
     /// </remarks>
     private static void MedianTrend(
-        Svg svg, ReadOnlySpan<double> feature, ReadOnlySpan<double> error,
-        Axis x, Axis y, double low, double high, int bins, double clipLeft, double clipRight)
+        Svg svg, ReadOnlySpan<double> position, ReadOnlySpan<double> error, int[] columnRows,
+        Axis x, Axis y, double low, double high, int bins)
     {
         var buckets = new List<double>[bins];
-        for (int i = 0; i < feature.Length; i++)
+        for (int i = 0; i < position.Length; i++)
         {
-            int b = Bucket(feature[i], low, high, bins);
-            if (b < 0) continue;
+            int b = Bucket(position[i], low, high, bins);
+            if (b < 0 || columnRows[b] < MinimumColumnRows) continue;
             (buckets[b] ??= new List<double>()).Add(error[i]);
         }
 
         var points = new List<(double X, double Y)>();
         double step = (high - low) / bins;
-        for (int b = 0; b < bins; b++)
+        for (int b = 0; b <= bins; b++)
         {
-            List<double>? values = buckets[b];
-            // A column of a handful of rows is noise, and a trend line through noise reads as
-            // signal.
-            if (values is null || values.Count < 20) continue;
-            values.Sort();
-            double px = x.Map(low + ((b + 0.5) * step));
-            if (px < clipLeft || px > clipRight) continue;
-            points.Add((px, y.Map(values[values.Count / 2])));
-        }
+            List<double>? values = b < bins ? buckets[b] : null;
+            if (values is null || values.Count == 0)
+            {
+                DrawCased(svg, points);
+                points.Clear();
+                continue;
+            }
 
+            values.Sort();
+            points.Add((x.Map(low + ((b + 0.5) * step)), y.Map(values[values.Count / 2])));
+        }
+    }
+
+    private static void DrawCased(Svg svg, List<(double X, double Y)> points)
+    {
         var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(points);
-        svg.Polyline(span, "#1a1d21", 3.2);
+        svg.Polyline(span, "#1a1d21", 3.4);
         svg.Polyline(span, "#ffffff", 1.6);
     }
 
-    private static void ViridisBar(
-        Svg svg, double x, double top, double height, int beforePeak, int afterPeak, bool paired)
+    /// <summary>
+    /// A cell's color: white when empty, otherwise viridis at the square root of its share of
+    /// the busiest cell.
+    /// </summary>
+    private static (byte R, byte G, byte B) DensityColor(int count, double peak) =>
+        count <= 0 ? ((byte)255, (byte)255, (byte)255) : Viridis(Math.Min(1, Math.Pow(count / peak, DensityGamma)));
+
+    /// <summary>
+    /// The color key, against fragment counts on the same square-root spacing the cells use.
+    /// </summary>
+    private static void CountBar(Svg svg, double x, double top, double height, int peak)
     {
-        const int steps = 48;
+        const int steps = 64;
+        const int barWidth = 13;
         double band = height / steps;
         for (int i = 0; i < steps; i++)
         {
             double t = 1 - ((double)i / (steps - 1));
-            svg.Rect(x, top + (i * band), 13, band + 0.6, ColorOf(Viridis(t)));
+            svg.Rect(x, top + (i * band), barWidth, band + 0.6, ColorOf(Viridis(t)));
         }
 
-        svg.Rect(x, top, 13, 1, Axis0);
-        svg.Rect(x, top + height, 13, 1, Axis0);
-        svg.Text(x + 16, top + 8, "peak", size: 10, fill: Muted);
-        svg.Text(x + 16, top + height, "0", size: 10, fill: Muted);
-        svg.Text(x + 16, top + height + 15, "fragments", size: 10, fill: Muted);
+        Outline(svg, x, top, barWidth, height);
 
-        string peaks = paired
-            ? $"peak {beforePeak:N0} / {afterPeak:N0}"
-            : $"peak {beforePeak:N0}";
-        svg.Text(x + 16, top + height + 29, peaks, size: 9, fill: Muted);
+        int max = Math.Max(1, peak);
+        var counts = new Axis(0, max, 0, 1);
+        foreach (double tick in counts.Ticks(4))
+        {
+            if (tick < 0 || tick > max) continue;
+            double py = top + height - (height * Math.Sqrt(tick / max));
+            svg.Line(x + barWidth, py, x + barWidth + 3, py, Axis0, 1);
+            svg.Text(x + barWidth + 5, py + 4, tick.ToString("N0", CultureInfo.InvariantCulture), size: 11, fill: Muted);
+        }
+
+        svg.Text(x, top + height + 16, "fragments", size: 11, fill: Muted);
+        svg.Text(x, top + height + 29, "per cell", size: 11, fill: Muted);
     }
 
     /// <summary>
@@ -586,6 +699,233 @@ public static class Charts
         }
 
         return svg.ToString();
+    }
+
+    /// <summary>
+    /// The error of each input file as a box, before and after correction: the bar is the
+    /// median, the box the middle half, the whiskers the 10th to 90th percentiles.
+    /// </summary>
+    /// <remarks>
+    /// The pooled figures average over the files, and a file that sits apart from the others
+    /// - an offset of its own, or a wider spread - disappears into that average. One row per
+    /// file keeps it visible. The table holds each file's rows consecutively, in input order,
+    /// so <paramref name="rowsPerRun"/> is enough to find them.
+    /// </remarks>
+    public static string ErrorByRun(
+        IReadOnlyList<string> names, IReadOnlyList<int> rowsPerRun,
+        ReadOnlySpan<double> before, ReadOnlySpan<double> after, string unit)
+    {
+        int runs = Math.Min(names.Count, rowsPerRun.Count);
+        bool paired = after.Length == before.Length;
+        int rowHeight = paired ? 30 : 20;
+        const int top = 44;
+        const int bottom = 52;
+        int height = top + bottom + (Math.Max(1, runs) * rowHeight);
+        var svg = new Svg(Width, height);
+        if (runs == 0) return Empty(svg, "No input files.");
+
+        var boxBefore = new RunBox?[runs];
+        var boxAfter = new RunBox?[runs];
+        double low = 0, high = 0;
+        int start = 0;
+        for (int r = 0; r < runs; r++)
+        {
+            int count = Math.Min(rowsPerRun[r], before.Length - start);
+            if (count > 0)
+            {
+                boxBefore[r] = RunBox.Of(before.Slice(start, count));
+                if (paired) boxAfter[r] = RunBox.Of(after.Slice(start, count));
+                foreach (RunBox? box in new[] { boxBefore[r], boxAfter[r] })
+                {
+                    if (box is not RunBox b) continue;
+                    low = Math.Min(low, b.P10);
+                    high = Math.Max(high, b.P90);
+                }
+            }
+
+            start += Math.Max(0, count);
+        }
+
+        double pad = (high - low) * 0.06;
+        if (!(pad > 0)) pad = 1;
+
+        const int labelRight = 262;
+        double plotLeft = labelRight + 12;
+        double plotRight = Width - Right - 76;
+        double plotBottom = top + (runs * rowHeight);
+        var x = new Axis(low - pad, high + pad, plotLeft, plotRight);
+
+        for (int r = 0; r < runs; r++)
+        {
+            double y0 = top + (r * rowHeight);
+            if (r % 2 == 0) svg.Rect(Left - 60, y0, Width - Right - Left + 60, rowHeight, Grid, "fill-opacity=\"0.45\"");
+            svg.Text(labelRight, y0 + (rowHeight / 2.0) + 4.5, ShortRunName(names[r]), anchor: "end", size: 12);
+            svg.Text(Width - Right, y0 + (rowHeight / 2.0) + 4.5,
+                (boxBefore[r]?.Rows ?? 0).ToString("N0", CultureInfo.InvariantCulture),
+                anchor: "end", size: 11, fill: Muted);
+
+            if (paired)
+            {
+                DrawRunBox(svg, x, boxBefore[r], y0 + 9.5, 9, Before);
+                DrawRunBox(svg, x, boxAfter[r], y0 + 20.5, 9, After);
+            }
+            else
+            {
+                DrawRunBox(svg, x, boxBefore[r], y0 + 10, 10, Before);
+            }
+        }
+
+        svg.Line(x.Map(0), top, x.Map(0), plotBottom, Axis0, 1, "4 3");
+        svg.Line(plotLeft, plotBottom, plotRight, plotBottom, Axis0, 1);
+        foreach (double tick in x.Ticks(6))
+        {
+            double px = x.Map(tick);
+            svg.Line(px, plotBottom, px, plotBottom + 4, Axis0, 1);
+            svg.Text(px, plotBottom + 18, x.Format(tick), anchor: "middle", size: 13, fill: Muted);
+        }
+
+        svg.Text((plotLeft + plotRight) / 2, plotBottom + 40, $"mass error ({unit})", anchor: "middle", size: 15);
+        svg.Text(Width - Right, top - 8, "matches", anchor: "end", size: 11, fill: Muted);
+        Legend(svg, paired);
+        return svg.ToString();
+    }
+
+    private static void DrawRunBox(Svg svg, Axis x, RunBox? box, double center, double thickness, string color)
+    {
+        if (box is not RunBox b) return;
+        svg.Line(x.Map(b.P10), center, x.Map(b.P90), center, color, 1.2);
+        double left = x.Map(b.P25);
+        svg.Rect(left, center - (thickness / 2), Math.Max(1, x.Map(b.P75) - left), thickness, color,
+            $"fill-opacity=\"0.35\" stroke=\"{color}\" stroke-width=\"1\"");
+        double median = x.Map(b.P50);
+        svg.Line(median, center - (thickness / 2) - 2, median, center + (thickness / 2) + 2, color, 2.4);
+    }
+
+    /// <summary>A file name short enough for a row label: no extension, middle elided.</summary>
+    internal static string ShortRunName(string name, int maximum = 40)
+    {
+        string shortName = System.IO.Path.GetFileName(name);
+        foreach (string extension in new[] { ".gz", ".mzML", ".mzXML", ".mzMLb", ".raw", ".d" })
+        {
+            if (shortName.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                shortName = shortName[..^extension.Length];
+        }
+
+        if (shortName.Length <= maximum) return shortName;
+        int head = (maximum - 3) / 2;
+        int tail = maximum - 3 - head;
+        return shortName[..head] + "..." + shortName[^tail..];
+    }
+
+    /// <summary>Percentiles of one file's error.</summary>
+    internal readonly record struct RunBox(double P10, double P25, double P50, double P75, double P90, int Rows)
+    {
+        public static RunBox Of(ReadOnlySpan<double> values)
+        {
+            // Subsampled with a fixed stride, as the other percentile helpers here are: a run
+            // can hold half a million rows, and five quantiles do not need all of them sorted.
+            const int cap = 50000;
+            int stride = Math.Max(1, values.Length / cap);
+            var sample = new List<double>(Math.Min(values.Length, cap + 1));
+            for (int i = 0; i < values.Length; i += stride)
+            {
+                if (double.IsFinite(values[i])) sample.Add(values[i]);
+            }
+
+            if (sample.Count == 0) return new RunBox(0, 0, 0, 0, 0, values.Length);
+            sample.Sort();
+            double At(double q) => sample[Math.Clamp((int)(q * (sample.Count - 1)), 0, sample.Count - 1)];
+            return new RunBox(At(0.10), At(0.25), At(0.50), At(0.75), At(0.90), values.Length);
+        }
+    }
+
+    /// <summary>
+    /// One instrument temperature over the run, one line per input file, colored by input
+    /// order.
+    /// </summary>
+    /// <remarks>
+    /// Colored by order rather than given a color each, because a cohort can hold dozens of
+    /// files and no categorical palette stays legible that long - while a ramp in input
+    /// order, which is usually acquisition order, shows a drift across the batch at a glance.
+    /// The ramp stops short of viridis' pale yellow end, which does not read on white.
+    /// </remarks>
+    public static string TemperatureTraces(
+        string sensor, IReadOnlyList<(int Run, MARS.Core.TemperatureData Trace)> traces, int runCount)
+    {
+        var svg = new Svg(Width, Height);
+        double tMin = double.PositiveInfinity, tMax = double.NegativeInfinity;
+        double vMin = double.PositiveInfinity, vMax = double.NegativeInfinity;
+        foreach ((int _, MARS.Core.TemperatureData trace) in traces)
+        {
+            if (trace.Count == 0) continue;
+            tMin = Math.Min(tMin, trace.TimeMinutes[0]);
+            tMax = Math.Max(tMax, trace.TimeMinutes[^1]);
+            vMin = Math.Min(vMin, trace.MinTemperature);
+            vMax = Math.Max(vMax, trace.MaxTemperature);
+        }
+
+        if (!(tMax > tMin) || !double.IsFinite(vMin)) return Empty(svg, "No temperature readings.");
+
+        // At least a quarter of a degree of axis, so a sensor that holds steady draws as a
+        // flat line rather than as its digitization noise blown up to fill the figure.
+        double span = Math.Max(vMax - vMin, 0.25);
+        double middle = (vMax + vMin) / 2;
+        var x = new Axis(tMin, tMax, Left, Width - Right);
+        var y = new Axis(middle - (span * 0.55), middle + (span * 0.55), Top, Height - Bottom, invert: true);
+        Frame(svg, x, y, "retention time (min)", $"{sensor} (°C)");
+
+        foreach ((int run, MARS.Core.TemperatureData trace) in traces)
+        {
+            double t = runCount > 1 ? 0.85 * run / (runCount - 1) : 0.35;
+            List<(double X, double Y)> points = Downsample(trace, x, y, 400);
+            svg.Polyline(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(points),
+                ColorOf(Viridis(t)), 1.4);
+        }
+
+        if (runCount > 1)
+        {
+            const int keyWidth = 120;
+            double keyLeft = Width - Right - keyWidth - 60;
+            for (int i = 0; i < keyWidth; i++)
+            {
+                svg.Rect(keyLeft + i, 12, 1.4, 9, ColorOf(Viridis(0.85 * i / (keyWidth - 1))));
+            }
+
+            svg.Text(keyLeft - 6, 20, "first file", anchor: "end", size: 11, fill: Muted);
+            svg.Text(keyLeft + keyWidth + 6, 20, "last file", size: 11, fill: Muted);
+        }
+
+        return svg.ToString();
+    }
+
+    /// <summary>
+    /// A trace reduced to at most this many points, each the mean of a run of consecutive
+    /// samples, so a two-hour run sampled every two seconds stays a light polyline.
+    /// </summary>
+    private static List<(double X, double Y)> Downsample(
+        MARS.Core.TemperatureData trace, Axis x, Axis y, int maximum)
+    {
+        ReadOnlySpan<double> time = trace.TimeMinutes;
+        ReadOnlySpan<double> readings = trace.Readings;
+        int stride = Math.Max(1, (time.Length + maximum - 1) / maximum);
+        var points = new List<(double X, double Y)>(Math.Min(time.Length, maximum + 1));
+        for (int i = 0; i < time.Length; i += stride)
+        {
+            int end = Math.Min(time.Length, i + stride);
+            double sumT = 0, sumV = 0;
+            int n = 0;
+            for (int k = i; k < end; k++)
+            {
+                if (!double.IsFinite(readings[k])) continue;
+                sumT += time[k];
+                sumV += readings[k];
+                n++;
+            }
+
+            if (n > 0) points.Add((x.Map(sumT / n), y.Map(sumV / n)));
+        }
+
+        return points;
     }
 
     // ---- helpers ---------------------------------------------------------------------

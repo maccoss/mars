@@ -51,7 +51,7 @@ public class InjectionTimeTest
     [InlineData(InjectionTimeUse.Constant)]
     public void ARunThatRecordsAnInjectionTimeCollectsEveryColumnThatNeedsOne(InjectionTimeUse use)
     {
-        MarsFeature[] features = FragmentMatcher.CollectedFeatures(use, rfa2: false, rfc2: false);
+        MarsFeature[] features = FragmentMatcher.CollectedFeatures(use);
 
         Assert.Contains(MarsFeature.InjectionTime, features);
         Assert.Contains(MarsFeature.TicInjectionTime, features);
@@ -174,7 +174,7 @@ public class InjectionTimeTest
     public void TheIonPopulationFeaturesNeedAnInjectionTimeToExist()
     {
         MarsFeature[] features =
-            FragmentMatcher.CollectedFeatures(InjectionTimeUse.Absent, rfa2: false, rfc2: false);
+            FragmentMatcher.CollectedFeatures(InjectionTimeUse.Absent);
 
         Assert.DoesNotContain(MarsFeature.FragmentIons, features);
         foreach (MarsFeature f in MarsFeatures.NeighborFeatures) Assert.DoesNotContain(f, features);

@@ -2,6 +2,7 @@
 // Ported from mars/temperature.py.
 
 using System;
+using System.Collections.Generic;
 
 namespace MARS.Core;
 
@@ -44,6 +45,12 @@ public sealed class TemperatureData
 
     public int Count => _timeMinutes.Length;
 
+    /// <summary>Sample times in minutes, ascending.</summary>
+    public ReadOnlySpan<double> TimeMinutes => _timeMinutes;
+
+    /// <summary>Readings in degrees C, in the order of <see cref="TimeMinutes"/>.</summary>
+    public ReadOnlySpan<double> Readings => _temperature;
+
     public double MinTemperature
     {
         get
@@ -84,12 +91,33 @@ public sealed class TemperatureData
     }
 }
 
-/// <summary>The RF temperature traces available for a single run.</summary>
+/// <summary>The RF temperature traces available for a single run, one per temperature feature.</summary>
 public sealed class TemperatureSet
 {
-    public TemperatureData? Rfa2 { get; init; }
+    private readonly Dictionary<MarsFeature, TemperatureData> _traces = new();
 
-    public TemperatureData? Rfc2 { get; init; }
+    public TemperatureData? Rfa2 { get => Get(MarsFeature.Rfa2Temp); init => Put(MarsFeature.Rfa2Temp, value); }
 
-    public bool IsEmpty => Rfa2 is null && Rfc2 is null;
+    public TemperatureData? Rfc2 { get => Get(MarsFeature.Rfc2Temp); init => Put(MarsFeature.Rfc2Temp, value); }
+
+    public TemperatureData? Rfa1 { get => Get(MarsFeature.Rfa1Temp); init => Put(MarsFeature.Rfa1Temp, value); }
+
+    public TemperatureData? Rfc1 { get => Get(MarsFeature.Rfc1Temp); init => Put(MarsFeature.Rfc1Temp, value); }
+
+    public bool IsEmpty => _traces.Count == 0;
+
+    /// <summary>The temperature features this set has a trace for.</summary>
+    public IEnumerable<MarsFeature> Features => _traces.Keys;
+
+    public TemperatureData? Get(MarsFeature feature) =>
+        _traces.TryGetValue(feature, out TemperatureData? trace) ? trace : null;
+
+    /// <summary>The feature's temperature at a retention time, or NaN if there is no trace for it.</summary>
+    public double At(MarsFeature feature, double retentionTimeMinutes) =>
+        Get(feature) is { } trace ? trace.TemperatureAt(retentionTimeMinutes) : double.NaN;
+
+    private void Put(MarsFeature feature, TemperatureData? trace)
+    {
+        if (trace is not null) _traces[feature] = trace;
+    }
 }

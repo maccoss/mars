@@ -42,6 +42,25 @@ public static class QcHtmlReport
 
         /// <summary>Cross-validation results, or null when a single model was fitted.</summary>
         public CrossValidationReport? CrossValidation { get; init; }
+
+        /// <summary>Input file names, in input order.</summary>
+        public IReadOnlyList<string> RunNames { get; init; } = Array.Empty<string>();
+
+        /// <summary>
+        /// Rows matched from each input file, in input order. The rows of one file are
+        /// consecutive, so this places every row in its file.
+        /// </summary>
+        public IReadOnlyList<int> RowsPerRun { get; init; } = Array.Empty<int>();
+
+        /// <summary>
+        /// Temperature traces by feature name, each with the input file index it was read for.
+        /// Empty when no temperature directory was given.
+        /// </summary>
+        public IReadOnlyList<(string Name, IReadOnlyList<(int Run, TemperatureData Trace)> Traces)> Temperatures
+        {
+            get;
+            init;
+        } = Array.Empty<(string, IReadOnlyList<(int, TemperatureData)>)>();
     }
 
     /// <param name="statistics">Training statistics, or null when no model was fitted.</param>
@@ -115,7 +134,25 @@ public static class QcHtmlReport
             Charts.ErrorHeatmapPair(
                 data.RetentionTime, data.FragmentMz, errorBefore, errorAfter, scale.Unit));
 
-        AppendCrossValidation(html, data.CrossValidation, scale);
+        if (data.RunNames.Count > 1 && data.RowsPerRun.Count == data.RunNames.Count)
+        {
+            Figure(html, "Error by input file",
+                corrected
+                    ? "Each file's error before and after correction: the bar is the median, the "
+                      + "box the middle half of the fragments, the whiskers the 10th to 90th "
+                      + "percentile. A file whose box sits off zero before correction has an "
+                      + "offset of its own. After correction every box should be centered on "
+                      + "zero and about as wide as the rest; one that is not is a file the model "
+                      + "fits worse than the others. These are the files the model was fitted to "
+                      + "- cross-validating by file (--cv-by-file) says how each would fare unseen."
+                    : "Each file's error as measured: the bar is the median, the box the middle "
+                      + "half of the fragments, the whiskers the 10th to 90th percentile. Files "
+                      + "whose boxes sit at different offsets need correcting differently, which "
+                      + "a model can only learn if something it is given tells the files apart.",
+                Charts.ErrorByRun(data.RunNames, data.RowsPerRun, errorBefore, errorAfter, scale.Unit));
+        }
+
+        AppendCrossValidation(html, data.CrossValidation, scale, data.RunNames);
 
         if (data.Importance.Count > 0)
         {
@@ -125,20 +162,24 @@ public static class QcHtmlReport
                 Charts.FeatureImportance(PrettyNames(data.ImportanceNames), data.Importance));
         }
 
+        AppendTemperatures(html, data.Temperatures, data.RunNames.Count);
+
         if (data.Features.Count > 0)
         {
             html.Append("<h2>Error against each feature</h2>");
-            html.Append("<p class=\"note\">Fragment count per cell, with the "
-                      + "median error per column drawn over it"
-                      + (corrected ? ", before and after correction side by side" : string.Empty)
-                      + ". The trend line is the part to read: a sloped line is a real dependence"
+            html.Append("<p class=\"note\">Each column of a panel is colored by how its "
+                      + "fragments spread over the error, scaled to that column's busiest cell, "
+                      + "so the bright ridge shows where the error sits at each value of the "
+                      + "feature. The bars above each panel show how many fragments each column "
+                      + "holds; a blank column held too few to draw. The line is the median "
+                      + "error per column, and it is the part to read: a sloped line is a real "
+                      + "dependence"
                       + (corrected
                           ? ", and a flat line in the right panel means the model captured it. "
-                            + "Each panel is scaled to its own busiest cell, since correcting "
-                            + "concentrates the distribution."
                           : " that a model could exploit; a flat line means this feature says "
-                            + "nothing about the error here.")
-                      + "</p>");
+                            + "nothing about the error here. ")
+                      + "Features that span several orders of magnitude, such as ion counts, "
+                      + "are drawn on a log axis, with exact zeros at its left edge.</p>");
         }
 
         foreach ((string name, double[] values) in data.Features)
@@ -239,8 +280,62 @@ public static class QcHtmlReport
     /// a wide one means the cohort has regions the model handles very differently and the
     /// headline figure is an average over them.
     /// </remarks>
+    private static void AppendTemperatures(
+        StringBuilder html,
+        IReadOnlyList<(string Name, IReadOnlyList<(int Run, TemperatureData Trace)> Traces)> temperatures,
+        int runCount)
+    {
+        if (temperatures.Count == 0) return;
+
+        html.Append("<h2>Instrument temperatures</h2>");
+        html.Append("<p class=\"note\">Each sensor's reading across the run, one line per input "
+                  + "file, from the logs in the temperature directory. What a temperature can tell "
+                  + "the model depends on how far it moves. Within a run it can follow drift "
+                  + "along the gradient. Between runs it can only tell the runs apart, which "
+                  + "helps a new run only if that run's temperature falls inside the range seen "
+                  + "here. A sensor that barely moves carries nothing either way.</p>");
+
+        foreach ((string name, IReadOnlyList<(int Run, TemperatureData Trace)> traces) in temperatures)
+        {
+            (double within, double across) = TemperatureSpread(traces);
+            string caption =
+                $"Moves by up to {within.ToString("0.0", CultureInfo.InvariantCulture)} °C within a run, "
+                + $"and its median moves by {across.ToString("0.0", CultureInfo.InvariantCulture)} °C "
+                + $"between runs ({traces.Count} of {runCount} files have a log).";
+            Figure(html, Pretty(name), caption,
+                Charts.TemperatureTraces(Pretty(name), traces, Math.Max(runCount, 1)));
+        }
+    }
+
+    /// <summary>
+    /// The largest range within any one run, and the range of the per-run medians.
+    /// </summary>
+    /// <remarks>
+    /// Ranges between the 1st and 99th percentiles, so a single glitched reading does not set
+    /// the figure.
+    /// </remarks>
+    internal static (double Within, double Across) TemperatureSpread(
+        IReadOnlyList<(int Run, TemperatureData Trace)> traces)
+    {
+        double within = 0;
+        var medians = new List<double>(traces.Count);
+        foreach ((int _, TemperatureData trace) in traces)
+        {
+            if (trace.Count == 0) continue;
+            double[] sorted = trace.Readings.ToArray();
+            Array.Sort(sorted);
+            double At(double q) => sorted[Math.Clamp((int)(q * (sorted.Length - 1)), 0, sorted.Length - 1)];
+            within = Math.Max(within, At(0.99) - At(0.01));
+            medians.Add(At(0.5));
+        }
+
+        if (medians.Count == 0) return (0, 0);
+        medians.Sort();
+        return (within, medians[^1] - medians[0]);
+    }
+
     private static void AppendCrossValidation(
-        StringBuilder html, CrossValidationReport? cv, ErrorScale scale)
+        StringBuilder html, CrossValidationReport? cv, ErrorScale scale, IReadOnlyList<string> runNames)
     {
         if (cv is null) return;
 
@@ -250,15 +345,31 @@ public static class QcHtmlReport
         FoldMetrics inSample = scale.Pick(cv.InSample, cv.InSamplePpm);
 
         html.Append("<h2>Cross-validation</h2>");
-        html.Append("<p class=\"note\">")
-            .Append(cv.Folds.ToString(CultureInfo.InvariantCulture))
-            .Append(" folds split by peptide, over ")
-            .Append(cv.Groups.ToString("N0", CultureInfo.InvariantCulture))
-            .Append(" peptides. Every row was scored by a model that never saw its peptide, so "
-                  + "so these figures estimate what this correction would achieve on a run it was "
-                  + "not fitted to, which is what mars apply does. The figures elsewhere describe "
-                  + "these files, which the applied model was fitted to - as mass calibration "
-                  + "normally is.</p>");
+        if (cv.ByRun)
+        {
+            html.Append("<p class=\"note\">")
+                .Append(cv.Folds.ToString(CultureInfo.InvariantCulture))
+                .Append(" folds, one per input file. Every row was scored by a model fitted to the "
+                      + "other files only, so these figures estimate what a frozen model does to "
+                      + "a run it has never seen - what mars apply does to new data. That is a "
+                      + "stricter test than splitting by peptide: anything that tells one run "
+                      + "from another, such as acquisition time, is of no help on a run the "
+                      + "model did not see. The figures elsewhere describe these files, which the "
+                      + "applied model was fitted to.</p>");
+        }
+        else
+        {
+            html.Append("<p class=\"note\">")
+                .Append(cv.Folds.ToString(CultureInfo.InvariantCulture))
+                .Append(" folds split by peptide, over ")
+                .Append(cv.Groups.ToString("N0", CultureInfo.InvariantCulture))
+                .Append(" peptides. Every row was scored by a model that never saw its peptide, "
+                      + "so these figures estimate what this correction would achieve on peptides "
+                      + "it was not fitted to. The held-out peptides still come from these runs, "
+                      + "so the estimate does not cover a new run; --cv-by-file does. The figures "
+                      + "elsewhere describe these files, which the applied model was fitted to - "
+                      + "as mass calibration normally is.</p>");
+        }
 
         html.Append("<figure><table class=\"folds\">");
         html.Append("<tr><th>fold</th><th class=\"num\">rows</th><th class=\"num\">MAD (")
@@ -269,7 +380,14 @@ public static class QcHtmlReport
         for (int i = 0; i < perFold.Length; i++)
         {
             FoldMetrics fold = perFold[i];
-            html.Append("<tr><td>").Append(i + 1).Append("</td>")
+            html.Append("<tr><td>").Append(i + 1);
+            if (cv.RunOfFold is int[] runOfFold && i < runOfFold.Length
+                && runOfFold[i] >= 0 && runOfFold[i] < runNames.Count)
+            {
+                html.Append(" &middot; ").Append(Svg.Escape(Charts.ShortRunName(runNames[runOfFold[i]])));
+            }
+
+            html.Append("</td>")
                 .Append("<td class=\"num\">").Append(fold.Rows.ToString("N0", CultureInfo.InvariantCulture)).Append("</td>")
                 .Append("<td class=\"num\">").Append(scale.Format(fold.Mad)).Append("</td>")
                 .Append("<td class=\"num\">").Append(scale.Format(fold.Rms)).Append("</td>")
@@ -321,7 +439,7 @@ public static class QcHtmlReport
             .Append(scale.Format(inSample.Mad)).Append(' ').Append(scale.Unit)
             .Append(" on the data it was fitted to and ")
             .Append(scale.Format(pooled.Mad)).Append(' ').Append(scale.Unit)
-            .Append(" on peptides it had not seen. ")
+            .Append(cv.ByRun ? " on files it had not seen. " : " on peptides it had not seen. ")
             .Append(OptimismVerdict(pooled.Mad - inSample.Mad, pooled.Mad))
             .Append("</div>");
     }
@@ -498,6 +616,8 @@ public static class QcHtmlReport
         "fragment_ions" => "fragment ions",
         "rfa2_temp" => "RFA2 temperature",
         "rfc2_temp" => "RFC2 temperature",
+        "rfa1_temp" => "RFA1 temperature",
+        "rfc1_temp" => "RFC1 temperature",
         _ => PrettyWindow(feature),
     };
 
