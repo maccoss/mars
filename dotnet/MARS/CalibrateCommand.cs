@@ -127,17 +127,19 @@ public static class CalibrateCommand
         // per pass would pay the SDK's startup cost twice.
         var sourceByFile = new Dictionary<string, ISpectrumSource>(StringComparer.OrdinalIgnoreCase);
 
-        bool anyTemperature = false;
-        var filesWithTemperature = new Dictionary<MarsFeature, int>();
-        foreach (string file in mzmlFiles)
-        {
-            sourceByFile[file] = SpectrumSources.Open(file);
+        foreach (string file in mzmlFiles) sourceByFile[file] = SpectrumSources.Open(file);
 
-            if (temperatureDirectory is not null)
+        // The temperature CSVs are the RF generator sensors of a linear ion trap, so they
+        // describe the MS2 spectra only when the trap recorded them. Checked before any log is
+        // read, so a cohort that cannot use them does not first report loading them.
+        var filesWithTemperature = new Dictionary<MarsFeature, int>();
+        if (temperatureDirectory is not null
+            && !TemperaturesDoNotApply(mzmlFiles, f => sourceByFile[f].Analyzer))
+        {
+            foreach (string file in mzmlFiles)
             {
                 TemperatureSet temperatures = TemperatureCsvReader.Find(file, temperatureDirectory, Log.Info);
                 temperatureByFile[file] = temperatures;
-                anyTemperature |= !temperatures.IsEmpty;
                 foreach (MarsFeature feature in temperatures.Features)
                 {
                     filesWithTemperature[feature] = filesWithTemperature.GetValueOrDefault(feature) + 1;
@@ -183,16 +185,6 @@ public static class CalibrateCommand
         }
 
         ResolutionMode resolution = ResolutionMode.Resolve(args, analyzer, matchOptions, Log.Info);
-
-        // The temperature CSVs are the RF generator sensors of a linear ion trap, so they
-        // describe the MS2 spectra only when the trap recorded them. Dropped here, before
-        // matching, so they reach neither the model, the correction nor the report.
-        if (temperatureByFile.Count > 0
-            && TemperaturesDoNotApply(mzmlFiles, f => sourceByFile[f].Analyzer))
-        {
-            temperatureByFile.Clear();
-            filesWithTemperature.Clear();
-        }
 
         HashSet<MarsFeature> temperatureFeatures = TemperaturesInEveryFile(filesWithTemperature, mzmlFiles.Count);
         MarsFeature[] collect = FragmentMatcher.CollectedFeatures(injectionTimeUse, temperatureFeatures);

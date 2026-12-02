@@ -167,19 +167,19 @@ public static class QcHtmlReport
         if (data.Features.Count > 0)
         {
             html.Append("<h2>Error against each feature</h2>");
-            html.Append("<p class=\"note\">Each column of a panel is colored by how its "
-                      + "fragments spread over the error, scaled to that column's busiest cell, "
-                      + "so the bright ridge shows where the error sits at each value of the "
-                      + "feature. The bars above each panel show how many fragments each column "
-                      + "holds; a blank column held too few to draw. The line is the median "
-                      + "error per column, and it is the part to read: a sloped line is a real "
-                      + "dependence"
+            html.Append("<p class=\"note\">Each panel is a density of fragments by feature value "
+                      + "and error, colored on a square-root scale in fragments per cell; the "
+                      + "before and after panels share one scale, so the same color is the same "
+                      + "count in both, and an empty cell is white. The line is the median error "
+                      + "per column, drawn only where a column holds at least 100 fragments, and "
+                      + "it is the part to read: a sloped line is a real dependence"
                       + (corrected
                           ? ", and a flat line in the right panel means the model captured it. "
                           : " that a model could exploit; a flat line means this feature says "
                             + "nothing about the error here. ")
                       + "Features that span several orders of magnitude, such as ion counts, "
-                      + "are drawn on a log axis, with exact zeros at its left edge.</p>");
+                      + "are drawn on a log axis, with the fragments where the feature is exactly "
+                      + "zero in a separate column to its left, marked with their median error.</p>");
         }
 
         foreach ((string name, double[] values) in data.Features)

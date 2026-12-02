@@ -128,14 +128,19 @@ public static class QcCommand
         var temperatureByFile = new Dictionary<string, TemperatureSet>(StringComparer.OrdinalIgnoreCase);
         var temperatureFeatures = new HashSet<MarsFeature>();
 
-        foreach (string file in mzmlFiles)
-        {
-            sourceByFile[file] = SpectrumSources.Open(file);
-            if (temperatureDirectory is null) continue;
+        foreach (string file in mzmlFiles) sourceByFile[file] = SpectrumSources.Open(file);
 
-            TemperatureSet temperatures = TemperatureCsvReader.Find(file, temperatureDirectory, Log.Info);
-            temperatureByFile[file] = temperatures;
-            temperatureFeatures.UnionWith(temperatures.Features);
+        // As in calibrate: the temperature CSVs are the ion trap's sensors, so the analyzer is
+        // checked before any of them is read.
+        if (temperatureDirectory is not null
+            && !CalibrateCommand.TemperaturesDoNotApply(mzmlFiles, f => sourceByFile[f].Analyzer))
+        {
+            foreach (string file in mzmlFiles)
+            {
+                TemperatureSet temperatures = TemperatureCsvReader.Find(file, temperatureDirectory, Log.Info);
+                temperatureByFile[file] = temperatures;
+                temperatureFeatures.UnionWith(temperatures.Features);
+            }
         }
 
         // Decided once the readers are open, from what the first of them says its MS2
@@ -144,14 +149,6 @@ public static class QcCommand
         // to a trap tolerance on Astral data without anyone noticing.
         ResolutionMode resolution = ResolutionMode.Resolve(
             args, sourceByFile[mzmlFiles[0]].Analyzer, matchOptions, Log.Info);
-
-        // As in calibrate: the temperature CSVs are the ion trap's sensors.
-        if (temperatureByFile.Count > 0
-            && CalibrateCommand.TemperaturesDoNotApply(mzmlFiles, f => sourceByFile[f].Analyzer))
-        {
-            temperatureByFile.Clear();
-            temperatureFeatures.Clear();
-        }
 
         MarsFeature[] collect;
         if (noHtmlReport)

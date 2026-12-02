@@ -55,6 +55,18 @@ public sealed class TemperatureTest : IDisposable
         Assert.Equal(37.6, set.At(MarsFeature.Rfc1Temp, 1.0), 6);
     }
 
+    /// <summary>
+    /// SpectrumCorrector reads each temperature from a fixed slot in this order rather than
+    /// looking it up per peak, so the order is pinned here.
+    /// </summary>
+    [Fact]
+    public void TemperatureSlotOrderIsFixed()
+    {
+        Assert.Equal(
+            new[] { MarsFeature.Rfa2Temp, MarsFeature.Rfc2Temp, MarsFeature.Rfa1Temp, MarsFeature.Rfc1Temp },
+            MarsFeatures.TemperatureFeatures);
+    }
+
     [Fact]
     public void ASensorWithoutATraceIsMissingNotZero()
     {

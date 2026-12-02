@@ -48,7 +48,8 @@ One-sentence summary of the release, written when there is something to summaris
 
 - **Temperatures are used only for ion trap MS2.** The `RFA`/`RFC` sensors belong to the
   linear ion trap, so `calibrate` and `qc` now ignore `--temperature-dir`, with a warning,
-  when any input file records its MS2 spectra in an Orbitrap or Astral analyzer. Those
+  when any input file records its MS2 spectra in an Orbitrap or Astral analyzer, and
+  `mars apply` corrects such a file with the model's fallback. Those
   analyzers are temperature-regulated, and their own sensors did not help either: on
   leave-one-file-out cross-validation, Orbitrap Fusion Lumos MS2 (four runs) gave a 7.8%
   error reduction with its Orbitrap temperatures against 8.4% without, and Orbitrap Astral

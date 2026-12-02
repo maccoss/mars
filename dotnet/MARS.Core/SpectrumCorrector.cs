@@ -251,12 +251,20 @@ public sealed class SpectrumCorrector
                 return ticInjectionTime;
             case MarsFeature.FragmentIons:
                 return fragmentIons;
+
+            // Slots in the order of MarsFeatures.TemperatureFeatures. Spelled out rather than
+            // looked up: this runs for every feature of every peak.
+            case MarsFeature.Rfa2Temp:
+                return temperature[0];
+            case MarsFeature.Rfc2Temp:
+                return temperature[1];
+            case MarsFeature.Rfa1Temp:
+                return temperature[2];
+            case MarsFeature.Rfc1Temp:
+                return temperature[3];
             default:
                 break;
         }
-
-        int slot = Array.IndexOf(MarsFeatures.TemperatureFeatures, feature);
-        if (slot >= 0) return temperature[slot];
 
         for (int w = 0; w < MarsFeatures.NeighborFeatures.Length; w++)
         {

@@ -131,7 +131,22 @@ public static class ApplyCommand
         foreach (string file in mzmlFiles)
         {
             using ISpectrumSource source = SpectrumSources.Open(file);
-            TemperatureSet? temperatures = temperatureDirectory is null
+
+            // The temperature features are the ion trap's sensors, as in calibrate. A run whose
+            // MS2 was recorded elsewhere gets no temperatures, and so the fallback model.
+            bool trapMs2 = source.Analyzer != MassAnalyzerClass.HighResolution;
+            if (!trapMs2 && modelWantsTemperature && temperatureDirectory is not null)
+            {
+                Log.Warn(
+                    $"{Path.GetFileName(file)} records its MS2 spectra with a high-resolution analyzer, " +
+                    "so its temperature logs are not used: the model's temperature features are the " +
+                    "linear ion trap's RF sensors. " +
+                    (calibrator.Fallback is not null
+                        ? "This run is corrected with the model's fallback, fitted without them."
+                        : "They are treated as missing for every spectrum in this run."));
+            }
+
+            TemperatureSet? temperatures = temperatureDirectory is null || !trapMs2
                 ? null
                 : TemperatureCsvReader.Find(file, temperatureDirectory, Log.Debug);
 

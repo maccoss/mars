@@ -100,7 +100,8 @@ Stellar runs.
 **Decided:** the temperature features stay, for linear ion trap MS2 only. The Orbitrap and
 Astral analyzers are regulated, and the instrument may already be correcting for their
 temperature; that is why the Stellar was the platform to try. `calibrate` and `qc` now ignore
-`--temperature-dir`, with a warning, when any input file's MS2 analyzer is high-resolution.
+`--temperature-dir`, with a warning, when any input file's MS2 analyzer is high-resolution,
+and `apply` uses the fallback model for such a file.
 A file that does not name its analyzer keeps them.
 
 What is still open: which Lumos RFC1 reading stands in for the Stellar's (above); reading the
