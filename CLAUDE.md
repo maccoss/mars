@@ -21,9 +21,11 @@ The repository uses GitHub Actions for CI/CD, defined in `.github/workflows/`.
 1.  **.NET (`dotnet.yml`)** - the one that matters. Triggers on pushes and pull requests
     touching `dotnet/`.
     *   Builds and tests on ubuntu, windows and macos with `-warnaserror`.
-    *   Packages all five self-contained artifacts (`win-x64`, `win-arm64`, `linux-x64`,
-        `linux-arm64`, `osx-arm64`) on every run, so packaging breaks surface
-        here rather than at tag time.
+    *   Packages both self-contained artifacts (`win-x64`, `linux-x64`) on every run, so
+        packaging breaks surface here rather than at tag time. Windows and Linux x64 only:
+        Thermo's `RawFileReader` cannot load in an arm64 process, so an arm64 MARS could not
+        open a `.raw`, and there is no macOS release. Windows on Arm runs `win-x64` under
+        emulation. The build-and-test matrix still covers macOS.
     *   Builds with the .NET 10 SDK. MARS targets `net10.0`, single target - there is no
         multi-targeting and no `MarsIncludeNet10` property any more.
     *   Runs **determinism** and the **vendored Osprey.ML drift guard** as separate jobs so
@@ -51,34 +53,42 @@ From `dotnet/`:
 
 ### Building with vendor support
 
-Reading Thermo, Bruker or Sciex data, and writing anything but mzML, needs
-[pwiz-sharp](https://github.com/ProteoWizard/pwiz/pull/4619) - the .NET 10 port of the
-ProteoWizard core, still an unmerged draft with no package feed. It is why MARS targets
-`net10.0`: reference compatibility is forward-only, so a `net8.0` MARS could not reference
-it at all.
+MARS reads its data from the vendor file directly - Thermo `.raw` spectra and, from the
+same file's status log, the RF temperatures - through ProteoWizard's .NET 10 code. Since
+ProteoWizard/pwiz#4658 (2026-10-07) that code is pwiz master itself, in the classic layout;
+the old `pwiz-sharp/` draft branch is gone. `dotnet/pwiz-sharp.json` pins the commit. It is
+why MARS targets `net10.0`: reference compatibility is forward-only.
 
-The reference is optional: without a checkout, `MARS_NO_PWIZ` drops that code and MARS reads
-and writes mzML exactly as before, which is the configuration CI builds. Do not break that -
-a plain `dotnet build`/`dotnet test` with no pwiz anywhere has to keep working.
+Build with it. A MARS without pwiz is not a configuration anyone uses: it cannot open a
+`.raw`, so it cannot read the data or its temperatures. `MARS_NO_PWIZ` still lets the code
+compile without a checkout, and the plain CI matrix still builds that way, but do not design
+or scope a feature around it, or describe pwiz as optional.
 
 ```
-dotnet build -c Release -p:PwizSharpDir=<path>/pwiz/pwiz-sharp -p:IAgreeToVendorLicenses=true
+dotnet build -c Release -p:PwizDir=<path>/pwiz -p:IAgreeToVendorLicenses=true
 ```
+
+`PwizDir` is the repository root (for example `C:/dev/pwiz`), not a `pwiz-sharp/`
+subdirectory. Thermo's `RawFileReader` assembly is marked x64-only, so only an x64 process can
+open a `.raw`. MARS is not built for arm64: `MARS.csproj` refuses an arm64 runtime identifier.
+On an arm64 machine, publish `win-x64` (or `osx-x64`) and run it under emulation; a plain
+`dotnet build`/`dotnet test` with no runtime identifier still runs natively for development.
 
 Four things that are not obvious:
 
-*   It needs the **full** pwiz working tree, not a sparse checkout of `pwiz-sharp/`. Bruker
-    reads its archives from `pwiz_aux` and pulls VC90 CRT files from `pwiz_tools/Shared/Lib`.
-*   pwiz-sharp no longer needs a `global.json` written for it, and writing one would break
-    the build. The pwiz repository root carries one asking for SDK 10.0.100; an SDK-8 pin
-    dropped under `pwiz-sharp/` - which CI used to do - would shadow it and fail outright.
+*   It needs the **full** pwiz working tree. Bruker reads its archives from `pwiz_aux` and
+    pulls VC90 CRT files from `pwiz_tools/Shared/Lib`.
+*   pwiz needs no `global.json` written for it, and writing one would break the build. The
+    pwiz repository root carries one asking for SDK 10.0.100.
     MARS's own `dotnet/global.json` is a different thing and must stay: it holds MARS to
     SDK 10 (`latestFeature`). Without it the build takes the newest SDK installed, and once
     the GitHub Windows image shipped SDK 11.0.100 the vendor build failed inside pwiz's
     nested `dotnet run` (MSB4216, MSB4027) with nothing in MARS changed.
 *   `dotnet/Directory.Build.rsp` carries a `WarningsNotAsErrors` that a single-file publish
     needs. It repeats pwiz's own list because a global property replaces rather than extends
-    what a project sets; keep it in step with `pwiz-sharp/Directory.Build.props`.
+    what a project sets; keep it in step with pwiz's root `Directory.Build.props`. That list
+    keeps NuGet advisories soft, so `dotnet/Directory.Build.props` fences `WarningsNotAsErrors`
+    with `TreatAsLocalProperty` and sets MARS's own list without them.
 *   pwiz pins NuGet packages MARS cannot change, so an advisory against one fails pwiz's
     restore. The vendor workflows pass `-p:TreatWarningsAsErrors=false` (and, where they
     also pass `-warnaserror`, `-warnnotaserror:NU1903`) to stop pwiz's promotion, and

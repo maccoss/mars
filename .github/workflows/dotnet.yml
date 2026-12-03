@@ -79,7 +79,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: pwiz
-          key: pwiz-sharp-${{ steps.pin.outputs.commit }}
+          key: pwiz-${{ steps.pin.outputs.commit }}
 
       - name: Clone pwiz-sharp at the pin
         if: steps.pwiz-cache.outputs.cache-hit != 'true'
@@ -135,13 +135,13 @@ jobs:
           # unchecked: MARS.Pwiz audits its whole package graph when pwiz is present, so a
           # vulnerable version MARS actually resolves fails this build whoever declared it.
           # MARS.Pwiz.csproj also carries the patched override that makes it pass today.
-          dotnet build -c Release -warnaserror "-warnAsMessage:CS1591;CA1859;IL3000"             -warnnotaserror:NU1903             -p:TreatWarningsAsErrors=false             -p:PwizSharpDir="$GITHUB_WORKSPACE/pwiz/pwiz-sharp"             -p:IAgreeToVendorLicenses=true
+          dotnet build -c Release -warnaserror "-warnAsMessage:CS1591;CA1859;IL3000"             -warnnotaserror:NU1903             -p:TreatWarningsAsErrors=false             -p:PwizDir="$GITHUB_WORKSPACE/pwiz"             -p:IAgreeToVendorLicenses=true
 
       - name: Test with vendor support
         working-directory: dotnet
         shell: bash
         run: |
-          dotnet test --no-build -c Release --logger "console;verbosity=normal"             -p:PwizSharpDir="$GITHUB_WORKSPACE/pwiz/pwiz-sharp"             -p:IAgreeToVendorLicenses=true
+          dotnet test --no-build -c Release --logger "console;verbosity=normal"             -p:PwizDir="$GITHUB_WORKSPACE/pwiz"             -p:IAgreeToVendorLicenses=true
 
       # The formats are the point of the job, so prove the binary can actually produce them
       # rather than only that the code compiles.
@@ -152,7 +152,7 @@ jobs:
           # -p:TreatWarningsAsErrors=false for the reason given on the build step above. No
           # -warnnotaserror here: this publish does not pass -warnaserror, so pwiz's own
           # promotion is the only one to turn off.
-          dotnet publish MARS/MARS.csproj -c Release -f net10.0 -r win-x64 "-warnAsMessage:CS1591;CA1859;IL3000"             --self-contained true -p:PublishSingleFile=true             -p:TreatWarningsAsErrors=false             -p:PwizSharpDir="$GITHUB_WORKSPACE/pwiz/pwiz-sharp"             -p:IAgreeToVendorLicenses=true             -o "$GITHUB_WORKSPACE/vendor-build"
+          dotnet publish MARS/MARS.csproj -c Release -f net10.0 -r win-x64 "-warnAsMessage:CS1591;CA1859;IL3000"             --self-contained true -p:PublishSingleFile=true             -p:TreatWarningsAsErrors=false             -p:PwizDir="$GITHUB_WORKSPACE/pwiz"             -p:IAgreeToVendorLicenses=true             -o "$GITHUB_WORKSPACE/vendor-build"
 
           cd "$GITHUB_WORKSPACE/vendor-build"
           capabilities=$(./mars.exe --version)
@@ -180,14 +180,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, rid: win-x64,     archive: zip }
-          - { os: ubuntu-latest,  rid: linux-x64,   archive: tar }
-          - { os: macos-latest,   rid: osx-arm64,   archive: tar }
-          # No hosted arm64 runner in the standard pool for either of these, so they are
-          # cross-compiled and NOT smoke tested. GitHub's windows-11-arm runner can be
-          # swapped in for win-arm64 if it becomes available to this repository.
-          - { os: windows-latest, rid: win-arm64,   archive: zip, cross: true }
-          - { os: ubuntu-latest,  rid: linux-arm64, archive: tar, cross: true }
+          # Windows and Linux x64 only, as in the release: Thermo's RawFileReader is marked
+          # x64-only, so an arm64 MARS cannot open a .raw. There is no macOS release.
+          - { os: windows-latest, rid: win-x64,   archive: zip }
+          - { os: ubuntu-latest,  rid: linux-x64, archive: tar }
 
     steps:
       - uses: actions/checkout@v7
@@ -208,7 +204,6 @@ jobs:
           -o publish/${{ matrix.rid }}
 
       - name: Smoke test
-        if: ${{ !matrix.cross }}
         working-directory: dotnet/publish/${{ matrix.rid }}
         shell: bash
         run: |

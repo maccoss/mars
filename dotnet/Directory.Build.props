@@ -1,4 +1,4 @@
-<Project TreatAsLocalProperty="TreatWarningsAsErrors">
+<Project TreatAsLocalProperty="TreatWarningsAsErrors;WarningsNotAsErrors">
 
   <!--
     MARS targets net10.0.
@@ -68,6 +68,13 @@
          build with both flags and a deliberately vulnerable direct reference in MARS.Test:
          MARS.Test failed, pwiz's Sciex.csproj reported its four advisories as warnings. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Fenced the same way, for the same reason. Directory.Build.rsp passes pwiz's own list as
+         a global property, NuGet advisories NU1901-NU1904 included, so that pwiz's restore
+         keeps them soft. Left global, that would soften them in MARS's projects too, and the
+         whole-graph audit in MARS.Pwiz.csproj would only warn about a vulnerable package in
+         the binary. This is the rsp's list without the advisories: the rest are needed here
+         too, IL3000 above all for a single-file publish. -->
+    <WarningsNotAsErrors>CS1591;CA1859;IL3000</WarningsNotAsErrors>
     <AnalysisLevel>10.0</AnalysisLevel>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>

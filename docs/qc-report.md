@@ -246,7 +246,8 @@ logs are worth using when you have them and not worth chasing when you do not.
 
 ## Instrument temperatures
 
-*Shown when `--temperature-dir` was given.*
+*Shown when the runs' RF temperatures were read: from a `.raw` file's status log, or for mzML
+from `--temperature-dir`.*
 
 One figure per sensor that had a log for at least one file: the reading across the run, one
 line per file, colored by input order from dark to light, so a drift across a batch shows as
@@ -316,7 +317,8 @@ may be little for one to learn.
 
 The panels cover every feature that was available, so the set changes with the data: no
 injection time in the file means no injection-time panels, and temperature panels appear
-only when `--temperature-dir` was supplied.
+only when the runs' temperatures were read - from `.raw` input, or `--temperature-dir` for
+mzML.
 
 ## How the figures are made
 

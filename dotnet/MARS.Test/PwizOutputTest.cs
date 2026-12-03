@@ -95,13 +95,37 @@ public class PwizOutputTest
         Assert.DoesNotContain(".lcd", SpectrumSources.ReadableExtensions());
     }
 
-    /// <summary>mzML is readable in every build; the vendor formats only where they are linked.</summary>
+    /// <summary>
+    /// mzML is readable in every build; the vendor formats only where they are linked and the
+    /// process is x64, since every vendor reader is x64 only.
+    /// </summary>
     [Fact]
     public void TheCapabilityListMatchesWhatIsLinked()
     {
+        bool x64 = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+                   == System.Runtime.InteropServices.Architecture.X64;
         Assert.Contains(".mzML", SpectrumSources.ReadableExtensions());
-        Assert.Equal(PwizOutput.Available, SpectrumSources.ReadableExtensions().Contains(".raw"));
-        Assert.Equal(PwizOutput.Available, SpectrumSources.IsReadable("run.raw"));
+        Assert.Equal(PwizOutput.Available && x64, SpectrumSources.ReadableExtensions().Contains(".raw"));
+        Assert.Equal(PwizOutput.Available && x64, SpectrumSources.IsReadable("run.raw"));
+    }
+
+    /// <summary>
+    /// On a process that is not x64, opening a .raw names the architecture as the reason,
+    /// not a missing vendor licence flag - the two used to fail identically.
+    /// </summary>
+    [Fact]
+    public void ARawOnArm64NamesTheArchitecture()
+    {
+        if (!PwizOutput.Available
+            || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+               == System.Runtime.InteropServices.Architecture.X64)
+        {
+            return;
+        }
+
+        var error = Assert.Throws<NotSupportedException>(() => SpectrumSources.Open("run.raw"));
+        Assert.Contains("x64", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("IAgreeToVendorLicenses", error.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

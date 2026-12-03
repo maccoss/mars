@@ -54,6 +54,19 @@ public interface ISpectrumSource : IDisposable
     /// set.
     /// </remarks>
     IEnumerable<SpectrumRecord> ReadSpectra(int? msLevel = 2);
+
+    /// <summary>
+    /// The linear ion trap's RF generator temperatures, read from the instrument's own log in
+    /// the file, or null when the format carries none.
+    /// </summary>
+    /// <remarks>
+    /// A Thermo <c>.raw</c> records them in its status log, so a run read directly needs no
+    /// exported temperature CSVs. mzML does not carry the status log, so an mzML source
+    /// returns null and its temperatures can only come from <c>--temperature-dir</c>. A set
+    /// that is empty means the log was read and holds none of the sensors - an Orbitrap or
+    /// Astral, for example.
+    /// </remarks>
+    TemperatureSet? ReadTemperatures() => null;
 }
 
 /// <summary>What a run's ion injection times look like, and so whether they can be a feature.</summary>

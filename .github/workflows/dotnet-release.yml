@@ -84,20 +84,13 @@ jobs:
           # Each artifact is built on its own platform where a runner exists, so the
           # smoke test below exercises the binary that actually ships rather than a
           # cross-compiled stand-in.
-          - { os: windows-latest, rid: win-x64,     archive: zip }
-          - { os: ubuntu-latest,  rid: linux-x64,   archive: tar }
-          - { os: macos-latest,   rid: osx-arm64,   archive: tar }
-          # No hosted arm64 runner in the standard pool for either of these, so they are
-          # cross-compiled and NOT smoke tested. GitHub's windows-11-arm runner can be
-          # swapped in for win-arm64 if it becomes available to this repository.
           #
-          # There is deliberately no osx-x64. It was built on macos-13, which no longer
-          # schedules - three release runs queued it for 3 h, 1 h 38 and 53 min without it
-          # ever starting - and Apple silicon has been the only Mac sold for years. An Intel
-          # Mac has to build from source: an osx-arm64 binary will not run there, since
-          # Rosetta translates x64 to arm64 and not the reverse.
-          - { os: windows-latest, rid: win-arm64,   archive: zip, cross: true }
-          - { os: ubuntu-latest,  rid: linux-arm64, archive: tar, cross: true }
+          # Windows and Linux x64 only. Thermo's RawFileReader assembly is marked x64-only,
+          # so an arm64 MARS cannot open a .raw at all - and reading the raw file is the
+          # point. Windows on Arm runs the win-x64 build under emulation. There is no macOS
+          # release; a Mac builds from source.
+          - { os: windows-latest, rid: win-x64,   archive: zip }
+          - { os: ubuntu-latest,  rid: linux-x64, archive: tar }
 
     steps:
       - uses: actions/checkout@v7
@@ -107,12 +100,12 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # pwiz-sharp picks its extractor by OS alone: 7za.exe on Windows, and otherwise the
+      # pwiz picks its extractor by OS alone: 7za.exe on Windows, and otherwise the
       # 7zz that ships beside it - which is an x86-64 Linux ELF. macOS cannot execute that on
       # either architecture, so every vendor project's extract step fails with exit 126 and
       # takes the whole publish with it. Homebrew's build runs natively; SevenZaExe is a plain
       # MSBuild property, so passing it below overrides pwiz's choice the same way
-      # PwizSharpDir does.
+      # PwizDir does.
       - name: Provide a 7-Zip that runs on macOS
         if: runner.os == 'macOS'
         shell: bash
@@ -144,7 +137,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: pwiz
-          key: pwiz-sharp-${{ runner.os }}-${{ steps.pin.outputs.commit }}
+          key: pwiz-${{ runner.os }}-${{ steps.pin.outputs.commit }}
 
       - name: Clone pwiz-sharp at the pin
         if: steps.pwiz-cache.outputs.cache-hit != 'true'
@@ -195,7 +188,7 @@ jobs:
           # declared it - and that audit stays fatal, so this publish fails if anything it
           # would bundle has a known advisory. MARS.Pwiz.csproj overrides pwiz's 8.0.4 pin with
           # a patched 10.0.x release; that is what lets this pass.
-          dotnet publish MARS/MARS.csproj "-warnAsMessage:CS1591;CA1859;IL3000"             -c Release -f net10.0 -r ${{ matrix.rid }}             --self-contained true             -p:PublishSingleFile=true             -p:DebugType=none             -p:TreatWarningsAsErrors=false             -p:PwizSharpDir="$GITHUB_WORKSPACE/pwiz/pwiz-sharp"             -p:IAgreeToVendorLicenses=true             $sevenzip             -o publish/${{ matrix.rid }}
+          dotnet publish MARS/MARS.csproj "-warnAsMessage:CS1591;CA1859;IL3000"             -c Release -f net10.0 -r ${{ matrix.rid }}             --self-contained true             -p:PublishSingleFile=true             -p:DebugType=none             -p:TreatWarningsAsErrors=false             -p:PwizDir="$GITHUB_WORKSPACE/pwiz"             -p:IAgreeToVendorLicenses=true             $sevenzip             -o publish/${{ matrix.rid }}
 
       # Parquet.Net carries a native compression library, so the archive is a binary plus
       # that library rather than a lone executable.
@@ -205,7 +198,6 @@ jobs:
         run: ls -la
 
       - name: Smoke test
-        if: ${{ !matrix.cross }}
         working-directory: dotnet/publish/${{ matrix.rid }}
         shell: bash
         run: |
@@ -221,11 +213,8 @@ jobs:
           # reports what this binary actually carries.
           capabilities=$("$bin" --version)
 
-          # Only what every runtime identifier can do. Bruker and Sciex ship native x64
-          # libraries and mzMLb needs a native HDF5, so an arm64 artifact honestly reports
-          # fewer of them - osx-arm64 runs this check, and demanding .d here would fail a
-          # release that was working exactly as intended. Thermo's SDK is managed and mzXML is
-          # pure pwiz, so those two prove pwiz-sharp linked in on any target.
+          # Only what every target can do. Sciex is Windows-only, so demanding .wiff here
+          # would fail linux-x64 working as intended. .raw and mzXML prove pwiz linked in.
           for expected in .raw mzXML; do
             if ! echo "$capabilities" | grep -qF -- "$expected"; then
               echo "::error::$expected missing from ${{ matrix.rid }} - vendor support did not build in"

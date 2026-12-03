@@ -77,11 +77,12 @@ self-contained - unpack it and run; nothing else to install.
 
 | Platform | Archive |
 |---|---|
-| Windows x64 | `mars-{version}-win-x64.zip` |
-| Windows on Arm | `mars-{version}-win-arm64.zip` |
+| Windows x64, and Windows on Arm (under emulation) | `mars-{version}-win-x64.zip` |
 | Linux x64 | `mars-{version}-linux-x64.tar.gz` |
-| Linux arm64 | `mars-{version}-linux-arm64.tar.gz` |
-| macOS Apple silicon | `mars-{version}-osx-arm64.tar.gz` |
+
+Releases are Windows and Linux x64. Thermo's raw file reader is x64 only, so an arm64 MARS
+could not open a `.raw`; Windows on Arm runs the x64 build under emulation. There is no macOS
+release: build from source (Option 2) for `osx-x64`.
 
 ```bash
 tar xzf mars-26.1.0-linux-x64.tar.gz
@@ -108,13 +109,13 @@ dotnet publish MARS/MARS.csproj -c Release -f net10.0 \
 dotnet publish MARS/MARS.csproj -c Release -f net10.0 \
     -r linux-x64    --self-contained true -p:PublishSingleFile=true -o publish/linux-x64
 dotnet publish MARS/MARS.csproj -c Release -f net10.0 \
-    -r osx-arm64    --self-contained true -p:PublishSingleFile=true -o publish/osx-arm64
+    -r osx-x64      --self-contained true -p:PublishSingleFile=true -o publish/osx-x64
 ```
 
 Produces a `mars` of about 72 MiB / 75 MB (`mars.exe` on Windows; 75,138,382 bytes
 measured for win-x64 at 26.3.0). Other runtime identifiers:
-`win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`. An Intel Mac has to build from source:
-there is no `osx-x64` release, and an `osx-arm64` binary will not run there.
+arm64 is refused at build time: every vendor reader is x64 only, so an arm64 MARS could not
+open a `.raw`. Windows on Arm and Apple silicon run the x64 build under emulation.
 
 ### Option 3: install .NET 10
 
@@ -231,9 +232,9 @@ identifiers on every push.
 |---|---|
 | Windows x64 | Build, tests and packaging in CI; full pipeline run on 6 GB of real data |
 | Linux x64 | Build, tests and packaging in CI; verified locally on real mzML |
-| macOS arm64 / x64 | Build, tests and packaging in CI. **Not yet run on real data** by a human. |
-| Windows on Arm | Cross-compiled and packaged; binary confirmed ARM64, **not** smoke tested - no hosted Windows Arm runner |
-| Linux arm64 | Cross-compiled and packaged, **not** smoke tested - no hosted arm64 Linux runner |
+| macOS | Build and tests in CI; no release. Build `osx-x64` from source. **Not yet run on real data** by a human. |
+| Windows on Arm | Runs the win-x64 build under emulation; a `.raw` read that way on a Stellar run gave the same status log temperatures as the vendor SDK |
+| arm64 | Not built: every vendor reader is x64 only. The build refuses an arm64 runtime identifier |
 
 Vendor reading and the non-mzML outputs are a separate axis, because they need a build made
 against pwiz-sharp. All six runtime identifiers publish and run with them; the gaps are that
@@ -379,7 +380,7 @@ failure.
 | `--max-isolation-window` | - | Leave wider isolation windows uncorrected |
 | `--mz-shift` | - | Match at a stated coarse m/z offset instead of finding it |
 | `--no-anchor` | - | Do not look for a coarse m/z offset before matching |
-| `--temperature-dir` | - | RF temperature logs (`RFA1-`, `RFA2-`, `RFC1-`, `RFC2-*.csv`) |
+| `--temperature-dir` | - | For mzML input: RF temperature CSVs (`RFA1-`, `RFA2-`, `RFC1-`, `RFC2-*.csv`). A `.raw` reads its own status log |
 | `--threads` | `auto` | Worker threads; `auto` is one per logical processor, and the run reports which it used |
 | `--on-reorder` | `clamp` | What to do if a correction would unsort the m/z array |
 

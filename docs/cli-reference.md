@@ -121,17 +121,16 @@ The mass analyzer is detected from the vendor file exactly as it is from an mzML
 
 ### Platforms
 
-All five release targets build and run with the vendor reader, because the Thermo SDK MARS uses
-is managed and cross-platform.
+MARS is released for Windows and Linux x64: `win-x64` and `linux-x64`. Every vendor reader
+is x64 only - Thermo's `RawFileReader` assembly is marked x64, and Bruker's and Sciex's are
+native x64 libraries - so an arm64 MARS could not open a `.raw`. Windows on Arm runs the
+`win-x64` build under emulation. There is no macOS release; an `osx-x64` build from source
+reads `.raw` but not Bruker `.d`, for which Bruker ships no macOS library.
 
-| Target | Reads `.raw` | mzML, mzXML | mzMLb |
-|---|---|---|---|
-| `win-x64`, `linux-x64` | yes | yes | yes |
-| `win-arm64`, `linux-arm64`, `osx-arm64` | yes | yes | **no** |
-
-mzMLb is the one gap: it is HDF5, and `HDF.PInvoke.1.10` bundles a native libhdf5 for x64 only,
-so an arm64 build has nothing to write it with. Everything else - reading vendor files
-included - works on all five.
+| Target | `.raw` | Bruker `.d` | Sciex `.wiff` | mzML, mzXML, mzMLb, mgf |
+|---|---|---|---|---|
+| `win-x64` | yes | yes | yes | yes |
+| `linux-x64` | yes | yes | no | yes |
 
 A build also stages two files it never uses on non-Windows targets: `MassLynxRaw.dll`, which is
 a Windows native library, and a Waters `license.key`. Both arrive through the same transitive
@@ -306,22 +305,25 @@ reads:  .mzML, .raw, .wiff, .wiff2, .d, .tdf, .tsf, .baf
 writes: mzML, mzXML, mzMLb, mgf
 ```
 
-A build made without pwiz-sharp says `reads: .mzML` and `writes: mzML`. An arm64 build drops
-Bruker, Sciex and mzMLb, because those need native x64 libraries while Thermo's SDK is managed.
+A build made without pwiz says `reads: .mzML` and `writes: mzML`. MARS is not built for
+arm64: the build refuses an arm64 runtime identifier, since every vendor reader is x64 only.
+Run the x64 build under emulation on Windows on Arm or Apple silicon.
 The list is what the binary can do here, not what it recognizes the name of - a `.lcd` is
 understood well enough to be refused with a reason, and is deliberately not advertised.
 
 ### Builds without pwiz
 
-The pwiz reference is optional, because pwiz-sharp has no package feed yet. A MARS built
-without it writes mzML and refuses the others with an explanatory error; nothing else about
-MARS changes. To enable them, point the build at a pwiz checkout - this needs the **.NET 10
-SDK** the way any MARS build does, and a full pwiz working tree rather than a sparse checkout
-of `pwiz-sharp/`:
+Point the build at a ProteoWizard checkout - the full working tree of pwiz master at the
+commit `dotnet/pwiz-sharp.json` names, which since ProteoWizard/pwiz#4658 holds the .NET code
+in the repository's classic layout. It needs the **.NET 10 SDK** the way any MARS build does:
 
 ```bash
-dotnet build -c Release -p:PwizSharpDir=/path/to/pwiz/pwiz-sharp
+dotnet build -c Release -p:PwizDir=/path/to/pwiz -p:IAgreeToVendorLicenses=true
 ```
+
+Without one, MARS still compiles, but reads and writes only mzML and refuses the rest with an
+explanatory error. It also cannot read a run's temperatures from its status log, which is
+only reachable through the Thermo reader.
 
 `mars apply --validate` checks an mzML index and its SHA-1 footer. The other formats have
 neither, so it says it is skipping rather than reporting a pass it did not make.
@@ -349,7 +351,7 @@ mars qc --mzml-dir runs/ --library lib.blib --by-file
 | `--prism-report <path>` | Skyline PRISM report, `.csv` or `.parquet`. `--prism-csv` is an accepted alias |
 | `--library <path>` | `.blib`, DIA-NN library parquet (whatever `--out-lib` named it, e.g. `lib.parquet` or `report-lib.parquet`), or a Skyline PRISM report |
 | `--diann-report <path>` | DIA-NN `report.parquet`, for per-run RT windows |
-| `--temperature-dir <dir>` | Directory of `RFA1-`/`RFA2-`/`RFC1-`/`RFC2-` temperature CSVs. Used only for ion trap MS2; ignored with a warning when any file's MS2 is Orbitrap or Astral |
+| `--temperature-dir <dir>` | For mzML input only: directory of `RFA1-`/`RFA2-`/`RFC1-`/`RFC2-` temperature CSVs. A Thermo `.raw` needs none - its RF temperatures are read from its own status log, and it is never matched to a CSV. Used only for ion trap MS2; ignored with a warning when any file's MS2 is Orbitrap or Astral |
 | `--resolution <mode>` | `unit`, `hram` or `auto` (default `auto`) |
 | `--tolerance <Th>` | Fragment tolerance in Th (default 0.3, or from `--resolution`) |
 | `--tolerance-ppm <ppm>` | Fragment tolerance in ppm; overrides `--tolerance` |
@@ -394,7 +396,7 @@ mars calibrate --mzml-dir runs/ --prism-report report.csv --output-dir corrected
 | `--prism-report <path>` | Skyline PRISM report, `.csv` or `.parquet` (theoretical `Product Mz`). Recommended. `--prism-csv` is an accepted alias |
 | `--library <path>` | `.blib`, DIA-NN library parquet (whatever `--out-lib` named it, e.g. `lib.parquet` or `report-lib.parquet`), or a Skyline PRISM report |
 | `--diann-report <path>` | DIA-NN `report.parquet`, for per-run RT windows |
-| `--temperature-dir <dir>` | Directory of `RFA1-`/`RFA2-`/`RFC1-`/`RFC2-` temperature CSVs. Used only for ion trap MS2; ignored with a warning when any file's MS2 is Orbitrap or Astral |
+| `--temperature-dir <dir>` | For mzML input only: directory of `RFA1-`/`RFA2-`/`RFC1-`/`RFC2-` temperature CSVs. A Thermo `.raw` needs none - its RF temperatures are read from its own status log, and it is never matched to a CSV. Used only for ion trap MS2; ignored with a warning when any file's MS2 is Orbitrap or Astral |
 
 Files can also be passed as bare arguments. All the input files are matched and trained on
 together, which is the point: one model over the whole cohort sees more of the error
@@ -482,7 +484,7 @@ mars apply --model corrected/mars_model.json --mzml-dir more-runs/ --output-dir 
 | `--model <path>` | Trained model. Required |
 | `--mzml <path>`, `--mzml-dir <dir>` | Input files |
 | `--output-dir <dir>` | Output directory (default `.`) |
-| `--temperature-dir <dir>` | Temperature CSVs, if the model uses them. Not read for a file whose MS2 is Orbitrap or Astral, which is corrected with the model's fallback; a model file saved without a fallback keeps reading them |
+| `--temperature-dir <dir>` | For mzML input only: temperature CSVs, if the model uses them. A `.raw` reads its own status log instead. Not read for a file whose MS2 is Orbitrap or Astral, which is corrected with the model's fallback; a model file saved without a fallback keeps reading them |
 | `--max-isolation-window <Th>` | Leave wider isolation windows uncorrected |
 | `--on-reorder <mode>` | `clamp` (default), `revert`, or `allow` |
 | `--python-compat` | Reproduce the Python inconsistencies |
@@ -495,8 +497,9 @@ features do not match what the extractor produces is a hard error rather than a 
 mismatch.
 
 A model trained with RF temperature features also carries a **fallback**: the same correction
-fitted without them. A run whose temperature log is missing - no `--temperature-dir`, or no CSV
-in it for that run - is corrected with the fallback, and the log says which:
+fitted without them. A run whose temperatures are missing - a `.raw` whose status log lacks a
+sensor, or an mzML with no `--temperature-dir` or no CSV in it for that run - is corrected
+with the fallback, and the log says which:
 
 ```
 WARNING: No RFA2 temperature log matched run.mzML, but the model uses rfa2_temp. This run is
