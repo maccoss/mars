@@ -484,7 +484,7 @@ mars apply --model corrected/mars_model.json --mzml-dir more-runs/ --output-dir 
 | `--model <path>` | Trained model. Required |
 | `--mzml <path>`, `--mzml-dir <dir>` | Input files |
 | `--output-dir <dir>` | Output directory (default `.`) |
-| `--temperature-dir <dir>` | For mzML input only: temperature CSVs, if the model uses them. A `.raw` reads its own status log instead. Not read for a file whose MS2 is Orbitrap or Astral, which is corrected with the model's fallback |
+| `--temperature-dir <dir>` | For mzML input only: temperature CSVs, if the model uses them. A `.raw` reads its own status log instead. Not read for a file whose MS2 is Orbitrap or Astral, which is corrected with the model's fallback; a model file saved without a fallback keeps reading them |
 | `--max-isolation-window <Th>` | Leave wider isolation windows uncorrected |
 | `--on-reorder <mode>` | `clamp` (default), `revert`, or `allow` |
 | `--python-compat` | Reproduce the Python inconsistencies |

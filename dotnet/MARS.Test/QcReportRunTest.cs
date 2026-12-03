@@ -134,7 +134,7 @@ public sealed class QcReportRunTest
     [Fact]
     public void RunLabelsDropTheExtensionAndElideTheMiddle()
     {
-        Assert.Equal("Ste_2024_0919_run_011", Charts.ShortRunName(@"C:\data\Ste_2024_0919_run_011.mzML"));
+        Assert.Equal("Ste_2024_0919_run_011", Charts.ShortRunName(System.IO.Path.Combine("data", "Ste_2024_0919_run_011.mzML")));
         Assert.Equal("sample", Charts.ShortRunName("sample.mzML.gz"));
 
         string longName = Charts.ShortRunName(new string('a', 30) + new string('b', 30) + ".raw", 20);

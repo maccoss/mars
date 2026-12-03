@@ -123,27 +123,41 @@ public static class ApplyCommand
             using ISpectrumSource source = SpectrumSources.Open(file);
 
             // The temperature features are the ion trap's sensors, as in calibrate. A run whose
-            // MS2 was recorded elsewhere gets no temperatures, and so the fallback model.
+            // MS2 was recorded elsewhere skips its temperatures and is corrected by the fallback model -
+            // but only when the model has one. A model file saved before fallbacks existed may
+            // have been fitted on Orbitrap or Astral MS2 with these temperatures, when calibrate
+            // still allowed that. Withholding them would not switch it to anything better:
+            // it would feed the full model 0 C for every sensor, which no training spectrum had.
+            // Such a model keeps reading them, as it always did.
             bool trapMs2 = source.Analyzer != MassAnalyzerClass.HighResolution;
-            if (!trapMs2 && modelWantsTemperature && temperatureDirectory is not null)
+            bool readLogs = trapMs2 || calibrator.Fallback is null;
+            if (!trapMs2 && modelWantsTemperature)
             {
-                Log.Warn(
-                    $"{Path.GetFileName(file)} records its MS2 spectra with a high-resolution analyzer, " +
-                    "so its temperature logs are not used: the model's temperature features are the " +
-                    "linear ion trap's RF sensors. " +
-                    (calibrator.Fallback is not null
-                        ? "This run is corrected with the model's fallback, fitted without them."
-                        : "They are treated as missing for every spectrum in this run."));
+                if (readLogs)
+                {
+                    Log.Info(
+                        $"{Path.GetFileName(file)} records its MS2 spectra with a high-resolution analyzer, " +
+                        "but this model file predates fallback models, so its temperatures are " +
+                        "read as they were when it was trained.");
+                }
+                else
+                {
+                    Log.Warn(
+                        $"{Path.GetFileName(file)} records its MS2 spectra with a high-resolution analyzer, " +
+                        "so its temperatures are not used: the model's temperature features are the " +
+                        "linear ion trap's RF sensors. This run is corrected with the model's fallback, " +
+                        "fitted without them.");
+                }
             }
 
             // From the file's own status log for a .raw, from --temperature-dir for an mzML.
             // Read only when the model uses them: a model without temperature features would
             // ignore them, and reading the status log is not free.
-            TemperatureSet? temperatures = modelWantsTemperature && trapMs2
+            TemperatureSet? temperatures = modelWantsTemperature && readLogs
                 ? CalibrateCommand.TemperaturesFor(source, temperatureDirectory)
                 : null;
 
-            if (modelWantsTemperature && trapMs2 && temperatures is null)
+            if (modelWantsTemperature && readLogs && temperatures is null)
             {
                 // Only an mzML gets here: a .raw always yields a set, empty or not. mzML does
                 // not carry the status log, so without --temperature-dir there is no source.

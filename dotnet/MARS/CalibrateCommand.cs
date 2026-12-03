@@ -112,6 +112,15 @@ public static class CalibrateCommand
         args.RejectUnknown();
 
         Log.Info($"Found {mzmlFiles.Count} mzML file(s) to process");
+
+        // Checked before any file is opened: otherwise the fit would refuse it only after
+        // every spectrum had been matched, which can be minutes of work thrown away. MzCalibrator
+        // keeps its own check for a cohort where only one file produces training rows.
+        if (calibrationOptions.CvByRun && mzmlFiles.Count < 2)
+        {
+            Log.Error("--cv-by-file holds out one input file per fold, so it needs at least two input files.");
+            return Program.ExitInputError;
+        }
         var stopwatch = Stopwatch.StartNew();
 
         // ---- Library ----------------------------------------------------------------

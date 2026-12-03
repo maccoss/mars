@@ -57,28 +57,37 @@ One-sentence summary of the release, written when there is something to summaris
   7.6 C between runs, against 0.5 C and 2.2 C between runs for RFA2 and RFC2. A
   sensor is used only when every input file has a log for it; one missing from some files
   is named in a warning and left out, rather than fed to the model as a temperature no run
-  had.
-
-- **Temperatures are used only for ion trap MS2.** The `RFA`/`RFC` sensors belong to the
-  linear ion trap, so `calibrate` and `qc` now ignore `--temperature-dir`, with a warning,
-  when any input file records its MS2 spectra in an Orbitrap or Astral analyzer, and
-  `mars apply` corrects such a file with the model's fallback. Those
-  analyzers are temperature-regulated, and their own sensors did not help either: on
-  leave-one-file-out cross-validation, Orbitrap Fusion Lumos MS2 (four runs) gave a 7.8%
-  error reduction with its Orbitrap temperatures against 8.4% without, and Orbitrap Astral
-  Zoom (four runs) 4.4% with its detector, ambient and PCB temperatures against 4.2%.
+  had. **Changes written output:** a `--temperature-dir` that holds `RFA1-` or `RFC1-` CSVs
+  for every run now adds those features to a new model, so its corrected mzML differs from
+  the same command on the previous release.
 
 - **Models that use temperatures carry a fallback.** `calibrate` also fits the model
   without the temperature features and saves it in the model file. `mars apply` corrects
   a run that has no log for a sensor the model uses with the fallback, where it used to
-  substitute 0 C - a temperature no training spectrum had. Model files without a fallback
-  load and behave as before.
+  substitute 0 C - a temperature no training spectrum had. **Changes written output:** a
+  run `apply` corrects with the fallback gets different corrected mzML from before. Model
+  files without a fallback load and behave as before.
 
 ## Bug Fixes
 
 ## Performance
 
 ## Breaking Changes
+
+- **Temperatures are used only for ion trap MS2.** The `RFA`/`RFC` sensors belong to the
+  linear ion trap, so `calibrate` and `qc` now ignore the temperatures (with a warning
+  when `--temperature-dir` was given) when any input file records its MS2 spectra in an
+  Orbitrap or Astral analyzer, and `mars apply` corrects such a file with the model's
+  fallback. A model file saved without a
+  fallback still reads the temperatures, as it did when it was trained. Those analyzers are
+  temperature-regulated, and their own sensors did not help either: on leave-one-file-out
+  cross-validation, Orbitrap Fusion Lumos MS2 (four runs) gave a 7.8% error reduction with
+  its Orbitrap temperatures against 8.4% without, and Orbitrap Astral Zoom (four runs) 4.4%
+  with its detector, ambient and PCB temperatures against 4.2%. **Changes written output:**
+  Orbitrap or Astral data calibrated with `--temperature-dir` now gets a model without the
+  temperature features, and `apply` of a temperature model with a fallback to such a file
+  now uses the fallback, so the corrected mzML differs from the previous release in both
+  cases.
 
 - **Releases are Windows and Linux x64 only.** The `win-arm64`, `linux-arm64` and
   `osx-arm64` archives are gone, and there is no macOS release. Thermo's raw file reader is
