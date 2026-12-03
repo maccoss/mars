@@ -105,7 +105,7 @@ public sealed class TemperatureTest : IDisposable
     /// A cohort whose mass error follows RFA1 temperature, 0.01 Th per degree around 50 C,
     /// with temperatures between 45 and 55 C.
     /// </summary>
-    private static MatchTable TemperatureDrivenMatches(bool withTemperature, int rows = 6000)
+    internal static MatchTable TemperatureDrivenMatches(bool withTemperature, int rows = 6000)
     {
         var collect = new List<MarsFeature>
         {
@@ -132,7 +132,7 @@ public sealed class TemperatureTest : IDisposable
         return table;
     }
 
-    private static readonly CalibrationOptions Quick = new() { ImportanceSampleRows = 0, CvFolds = 0 };
+    internal static readonly CalibrationOptions Quick = new() { ImportanceSampleRows = 0, CvFolds = 0 };
 
     [Fact]
     public void AModelUsingTemperatureCarriesAFallbackWithoutIt()

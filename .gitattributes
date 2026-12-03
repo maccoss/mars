@@ -4,3 +4,6 @@
 # hash platform-dependent - passing on Windows, failing on Linux CI - so these files must
 # never be translated. Treat them as opaque bytes.
 dotnet/third_party/** -text
+
+# Vendor raw files are binary test fixtures; never translate them.
+*.raw binary
