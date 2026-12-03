@@ -38,6 +38,19 @@ One-sentence summary of the release, written when there is something to summaris
   the same runs, so anything that identifies a run helps them and would not help a new run.
   Needs at least two input files.
 
+- **A `.raw` file's temperatures are read from the file itself.** The RF generator
+  temperatures used to have to be exported from Xcalibur, one CSV per sensor per run, and
+  passed with `--temperature-dir`. They are the instrument's status log, which a Thermo `.raw`
+  carries, so MARS now reads `RFA1`, `RFA2`, `RFC1` and `RFC2` from it whenever the input is a
+  `.raw` - about 770 readings over a 24 minute Stellar run - with no option to pass. For a
+  `.raw` the status log wins over any CSV. `--temperature-dir` remains for mzML input, which
+  does not carry the status log.
+
+  This changes written output: `calibrate` and `qc` on Stellar `.raw` input now use the
+  temperature features where before they used them only when `--temperature-dir` was passed,
+  so the model, and the corrected mzML, differ from a run without them. `mars apply` with a
+  model that uses temperatures now reads a `.raw` file's own log rather than falling back.
+
 - **RFA1 and RFC1 temperatures.** `--temperature-dir` now also reads `RFA1-` and `RFC1-`
   CSVs beside `RFA2-` and `RFC2-`, as `rfa1_temp` and `rfc1_temp`. Across the Stellar
   runs surveyed, RFA1 moved by up to 3.5 C within a run and 4.1 C between runs, and RFC1 by
@@ -66,6 +79,20 @@ One-sentence summary of the release, written when there is something to summaris
 ## Performance
 
 ## Breaking Changes
+
+- **Releases are Windows and Linux x64 only.** The `win-arm64`, `linux-arm64` and
+  `osx-arm64` archives are gone, and there is no macOS release. Thermo's raw file reader is
+  marked x64-only, so the arm64 builds listed `.raw` but could not open one - and failed with
+  a message blaming the vendor licence flag. Windows on Arm runs `win-x64` under emulation; on
+  a Windows on Arm machine it read a Stellar run's status log temperatures correctly. A Mac
+  builds `osx-x64` from source. MARS is no longer built for arm64 at all: the build refuses
+  an arm64 runtime identifier, and an arm64 process asked for a `.raw` names the architecture
+  as the reason.
+
+- **Builds against ProteoWizard master.** ProteoWizard moved its .NET 10 code onto master
+  (ProteoWizard/pwiz#4658), retiring the `pwiz-sharp/` draft branch MARS was pinned to. MARS
+  now pins a master commit, and the build property is `-p:PwizDir=<pwiz root>` in place of
+  `-p:PwizSharpDir=<pwiz>/pwiz-sharp`. A script that passes the old property needs updating.
 
 - **Acquisition time is no longer a model feature.** The time a spectrum was acquired,
   counted from the first run, identifies the run rather than describing the instrument, so

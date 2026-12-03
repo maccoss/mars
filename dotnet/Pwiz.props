@@ -8,15 +8,22 @@
     library that needs them).
   -->
   <PropertyGroup>
-    <!-- Default to a sibling organisation checkout: three levels up from dotnet/ is the
-         directory holding the org folders, so mars/ and ProteoWizard/ sit side by side. -->
-    <PwizSharpDir Condition="'$(PwizSharpDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\ProteoWizard\pwiz\pwiz-sharp</PwizSharpDir>
-    <PwizMsDataProject>$(PwizSharpDir)\pwiz\src\MsData\MsData.csproj</PwizMsDataProject>
-    <PwizThermoProject>$(PwizSharpDir)\pwiz\src\Vendor\Thermo\Thermo.csproj</PwizThermoProject>
-    <PwizBrukerProject>$(PwizSharpDir)\pwiz\src\Vendor\Bruker\Bruker.csproj</PwizBrukerProject>
-    <PwizSciexProject>$(PwizSharpDir)\pwiz\src\Vendor\Sciex\Sciex.csproj</PwizSciexProject>
-    <PwizSciexWiff2Project>$(PwizSharpDir)\pwiz\src\Vendor\Sciex\Wiff2\Sciex.Wiff2.csproj</PwizSciexWiff2Project>
-    <PwizSciexOfxStubProject>$(PwizSharpDir)\pwiz\src\Vendor\Sciex\OfxLoggingStub\OfxLoggingStub.csproj</PwizSciexOfxStubProject>
+    <!--
+      The root of a ProteoWizard checkout. Since ProteoWizard/pwiz#4658 (2026-10-07) the C#
+      port is pwiz master itself, in the classic layout, so this is the repository root - not
+      the pwiz-sharp/ subdirectory of the old draft branch.
+
+      Defaults to a sibling organisation checkout: three levels up from dotnet/ is the
+      directory holding the org folders, so mars/ and ProteoWizard/ sit side by side. Point
+      it anywhere else with -p:PwizDir=<path>, for example -p:PwizDir=C:/dev/pwiz.
+    -->
+    <PwizDir Condition="'$(PwizDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\ProteoWizard\pwiz</PwizDir>
+    <PwizMsDataProject>$(PwizDir)\pwiz\data\msdata\MsData.csproj</PwizMsDataProject>
+    <PwizThermoProject>$(PwizDir)\pwiz\data\vendor_readers\Thermo\Thermo.csproj</PwizThermoProject>
+    <PwizBrukerProject>$(PwizDir)\pwiz\data\vendor_readers\Bruker\Bruker.csproj</PwizBrukerProject>
+    <PwizSciexProject>$(PwizDir)\pwiz\data\vendor_readers\Sciex\Sciex.csproj</PwizSciexProject>
+    <PwizSciexWiff2Project>$(PwizDir)\pwiz\data\vendor_readers\Sciex\Wiff2\Sciex.Wiff2.csproj</PwizSciexWiff2Project>
+    <PwizSciexOfxStubProject>$(PwizDir)\pwiz\data\vendor_readers\Sciex\OfxLoggingStub\OfxLoggingStub.csproj</PwizSciexOfxStubProject>
 
     <!--
       Sciex is Windows-only: its SDK is a SmartAssembly bundle that unpacks through a

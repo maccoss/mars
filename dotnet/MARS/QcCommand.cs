@@ -48,8 +48,10 @@ public static class QcCommand
                       --mz-shift <Th>        Match at this coarse m/z offset instead
                                              of finding it
                       --no-anchor            Do not look for a coarse m/z offset
-                      --temperature-dir <d>  Directory of RFA1-/RFA2-/RFC1-/RFC2-
-                                             temperature CSVs (ion trap MS2 only)
+                      --temperature-dir <d>  For mzML input: directory of RFA1-/RFA2-/
+                                             RFC1-/RFC2- temperature CSVs. A .raw file
+                                             reads them from its own status log.
+                                             Ion trap MS2 only.
                       --output <path>        Report path (default mars_qc_summary.txt)
                       --html-report <path>   Where to write the figures (default
                                              mars_qc_report.html beside the summary).
@@ -130,14 +132,20 @@ public static class QcCommand
 
         foreach (string file in mzmlFiles) sourceByFile[file] = SpectrumSources.Open(file);
 
-        // As in calibrate: the temperature CSVs are the ion trap's sensors, so the analyzer is
-        // checked before any of them is read.
-        if (temperatureDirectory is not null
-            && !CalibrateCommand.TemperaturesDoNotApply(mzmlFiles, f => sourceByFile[f].Analyzer))
+        // As in calibrate: the temperatures are the ion trap's sensors, so the analyzer is
+        // checked before any of them is read - from a .raw file's status log, or for mzML
+        // from --temperature-dir.
+        if (!CalibrateCommand.TemperaturesDoNotApply(
+                mzmlFiles, f => sourceByFile[f].Analyzer, warn: temperatureDirectory is not null))
         {
             foreach (string file in mzmlFiles)
             {
-                TemperatureSet temperatures = TemperatureCsvReader.Find(file, temperatureDirectory, Log.Info);
+                if (CalibrateCommand.TemperaturesFor(sourceByFile[file], temperatureDirectory)
+                    is not TemperatureSet temperatures)
+                {
+                    continue;
+                }
+
                 temperatureByFile[file] = temperatures;
                 temperatureFeatures.UnionWith(temperatures.Features);
             }

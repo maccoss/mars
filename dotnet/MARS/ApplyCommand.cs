@@ -28,8 +28,10 @@ public static class ApplyCommand
                       --mzml <path>          mzML file or glob (repeatable)
                       --mzml-dir <dir>       Directory of mzML files
                       --output-dir <dir>     Output directory (default .)
-                      --temperature-dir <d>  Directory of RFA1-/RFA2-/RFC1-/RFC2-
-                                             temperature CSVs
+                      --temperature-dir <d>  For mzML input: directory of RFA1-/RFA2-/
+                                             RFC1-/RFC2- temperature CSVs. A .raw file
+                                             reads them from its own status log.
+                                             Ion trap MS2 only.
                       --max-isolation-window <Th>
                                              Leave wider isolation windows uncorrected
                       --on-reorder <mode>    clamp (default), revert, or allow
@@ -113,18 +115,6 @@ public static class ApplyCommand
 
         bool modelWantsTemperature = wantedTemperatures.Count > 0;
 
-        if (modelWantsTemperature && temperatureDirectory is null)
-        {
-            Log.Warn(calibrator.Fallback is null
-                ? "This model was trained with the RF temperature features, but no " +
-                  "--temperature-dir was given. They will be treated as missing for every " +
-                  "spectrum. Pass the directory holding the temperature CSVs to use them."
-                : "This model was trained with the RF temperature features, but no " +
-                  "--temperature-dir was given, so every file is corrected with its fallback " +
-                  "model, fitted without them. Pass the directory holding the temperature " +
-                  "CSVs to use the full model.");
-        }
-
         var stopwatch = Stopwatch.StartNew();
         var failures = 0;
 
@@ -146,13 +136,27 @@ public static class ApplyCommand
                         : "They are treated as missing for every spectrum in this run."));
             }
 
-            TemperatureSet? temperatures = temperatureDirectory is null || !trapMs2
-                ? null
-                : TemperatureCsvReader.Find(file, temperatureDirectory, Log.Debug);
+            // From the file's own status log for a .raw, from --temperature-dir for an mzML.
+            // Read only when the model uses them: a model without temperature features would
+            // ignore them, and reading the status log is not free.
+            TemperatureSet? temperatures = modelWantsTemperature && trapMs2
+                ? CalibrateCommand.TemperaturesFor(source, temperatureDirectory)
+                : null;
 
-            // Find always returns a set, empty when nothing matched, so the question is which
-            // logs it actually carries - not whether it returned one. Asked per generator,
-            // because a directory can hold the RFA2 log for a run and not the RFC2.
+            if (modelWantsTemperature && trapMs2 && temperatures is null)
+            {
+                // Only an mzML gets here: a .raw always yields a set, empty or not. mzML does
+                // not carry the status log, so without --temperature-dir there is no source.
+                Log.Warn(
+                    $"The model uses the RF temperature features, but {Path.GetFileName(file)} is " +
+                    "not a .raw file with its own status log and no --temperature-dir was given. " +
+                    (calibrator.Fallback is not null
+                        ? "This run is corrected with the model's fallback, fitted without them."
+                        : "They are treated as missing for every spectrum in this run."));
+            }
+
+            // A set says which logs were actually found - an empty one means none. Asked per
+            // generator, because a run can carry the RFA2 log and not the RFC2.
             if (temperatures is not null)
             {
                 foreach (MarsFeature feature in wantedTemperatures)
@@ -202,7 +206,8 @@ public static class ApplyCommand
 
     private static void WarnMissingLog(string file, string generator, bool hasFallback) =>
         Log.Warn(
-            $"No {generator} temperature log matched {Path.GetFileName(file)}, but the model uses " +
+            $"No {generator} temperature was found for {Path.GetFileName(file)} - in its status log, " +
+            $"or for an mzML in --temperature-dir - but the model uses " +
             $"{generator.ToLowerInvariant()}_temp. " +
             (hasFallback
                 ? "This run is corrected with the model's fallback, fitted without the temperature features."

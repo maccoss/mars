@@ -2,7 +2,7 @@
 # this directory, so nobody has to remember the flag below.
 #
 # Publishing MARS as a single file turns on the single-file analyzer, and that setting flows
-# down into pwiz-sharp's projects when MARS is built with pwiz. There, pwiz's own
+# down into pwiz's projects when MARS is built with pwiz. There, pwiz's own
 # TreatWarningsAsErrors makes IL3000 fatal. It is raised against pwiz's Waters reader, which
 # MARS pulls in only transitively - Thermo references Analysis, which references Waters - and
 # never calls. It is a false positive even there: WatersRawFile.AssemblyDirectory tests
@@ -14,10 +14,13 @@
 # far - both were tried, and a publish that appeared to work turned out to be reusing a cached
 # Waters build.
 #
-# CS1591 and CA1859 are pwiz-sharp's own suppressions, repeated because a global property
-# REPLACES the value a project sets rather than adding to it. Passing IL3000 alone drops those
-# two and turns one suppressed false positive into a hundred real errors. Keep this list in
-# step with pwiz-sharp/Directory.Build.props.
+# The rest repeat pwiz's own list, because a global property REPLACES the value a project sets
+# rather than adding to it. pwiz master's Directory.Build.props (at the repository root since
+# ProteoWizard/pwiz#4658) keeps the NuGet advisories NU1901-NU1904 soft, so an advisory
+# published overnight against a package pwiz pins does not fail its restore; passing IL3000
+# alone would make them errors again. CS1591 and CA1859 were the draft branch's list and are
+# kept, since dropping them once turned one suppressed false positive into a hundred real
+# errors. Keep this list in step with pwiz's root Directory.Build.props.
 #
 # Semicolons are escaped: MSBuild would otherwise read them as a property separator.
--p:WarningsNotAsErrors=CS1591%3BCA1859%3BIL3000
+-p:WarningsNotAsErrors=CS1591%3BCA1859%3BIL3000%3BNU1901%3BNU1902%3BNU1903%3BNU1904

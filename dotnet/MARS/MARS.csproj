@@ -36,11 +36,27 @@
     leaves it slash-less and "$(OutputPath)wiff2" resolves to the SIBLING directory. Upstream
     hit exactly that, and it silently produced four bogus failures in their parity sweep.
   -->
+  <!--
+    MARS is not built for arm64. Every vendor reader is x64 only - Thermo's RawFileReader
+    assembly is marked x64 and will not load in an arm64 process, and Bruker's and Sciex's are
+    native x64 libraries - so an arm64 MARS cannot open a .raw, and reading the raw file is
+    what MARS is for. An explicit arm64 runtime identifier is refused rather than producing a
+    binary that reads only mzML. Windows on Arm and Apple silicon run the x64 build under
+    emulation.
+
+    Only an explicit -r: a plain build with no runtime identifier runs on whatever the host is,
+    which is how the tests run on an arm64 development machine or CI runner.
+  -->
+  <Target Name="RefuseArm64" BeforeTargets="Build;Publish"
+          Condition="$(RuntimeIdentifier.EndsWith('-arm64'))">
+    <Error Text="MARS is not built for $(RuntimeIdentifier): every vendor reader is x64 only, so an arm64 MARS cannot open a .raw. Build for the x64 runtime identifier instead (win-x64, linux-x64 or osx-x64); Windows on Arm and Apple silicon run it under emulation." />
+  </Target>
+
   <Target Name="StageSciexWiff2" AfterTargets="Build;Publish"
           Condition="'$(PwizSciexAvailable)' == 'true'">
     <PropertyGroup>
-      <_SciexDeps>$(PwizSharpDir)\vendor-archives\Sciex</_SciexDeps>
-      <_SciexAssemblies>$(PwizSharpDir)\vendor-assemblies\Sciex</_SciexAssemblies>
+      <_SciexDeps>$(PwizDir)\vendor-archives\Sciex</_SciexDeps>
+      <_SciexAssemblies>$(PwizDir)\vendor-assemblies\Sciex</_SciexAssemblies>
       <_Wiff2Dir>$([MSBuild]::EnsureTrailingSlash('$(OutputPath)'))wiff2</_Wiff2Dir>
       <_Wiff2PublishDir Condition="'$(PublishDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(PublishDir)'))wiff2</_Wiff2PublishDir>
     </PropertyGroup>

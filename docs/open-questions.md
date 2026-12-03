@@ -47,8 +47,8 @@ a correction that does not depend on how many peptides happened to be identified
 
 ## Instrument temperatures beyond the Stellar
 
-MARS reads four temperatures, all from the Stellar's RF generators (`RFA1-`, `RFA2-`,
-`RFC1-`, `RFC2-` CSVs). On the Stellar the linear ion trap is the mass analyzer, so those are
+MARS reads four temperatures, all from the Stellar's RF generators (`RFA1`, `RFA2`, `RFC1`,
+`RFC2`: from a `.raw` file's status log, or from exported CSVs for mzML). On the Stellar the linear ion trap is the mass analyzer, so those are
 the right sensors. On other platforms they are not, and a temperature only means anything to
 the model if it belongs to **the analyzer that recorded the MS2 scans**, since every row MARS
 fits is an MS2 fragment:
@@ -104,9 +104,13 @@ temperature; that is why the Stellar was the platform to try. `calibrate` and `q
 and `apply` uses the fallback model for such a file.
 A file that does not name its analyzer keeps them.
 
-What is still open: which Lumos RFC1 reading stands in for the Stellar's (above); reading the
-status log natively (see "Reading vendor RAW directly" below) rather than through per-sensor
-CSVs; gating per scan rather than per run, for Tribrid methods that read MS2 out in both
+**Done:** the status log is read natively. A `.raw` input's four RF temperatures come from
+its own status log through the Thermo SDK - `RFA1 Temperature`, `RFA2 Temperature`,
+`RFC1 Temp` and `RFC2 Temperature`, about 770 readings in a 24 minute Stellar run - and the
+exported CSVs are needed only for mzML.
+
+What is still open: which Lumos RFC1 reading stands in for the Stellar's (above); gating per
+scan rather than per run, for Tribrid methods that read MS2 out in both
 analyzers; and recording in the model file which sensors it was fitted with, so `mars apply`
 can refuse a run from another platform rather than feed it the wrong sensor.
 
@@ -222,8 +226,7 @@ would be removing the conversion and its ~5 GB intermediate, not the read itself
 **A Thermo-only build drags a native Windows DLL.** `Thermo.csproj` references
 `Analysis.csproj`, which references `Waters.csproj`, which stages `MassLynxRaw.dll` - a
 Windows x86-64 native PE - into the output. Nothing in the Thermo reader touches Waters, so
-this looks vestigial upstream, but MARS ships `linux-x64`, `linux-arm64` and `osx-arm64`
-and would be carrying it. The managed Thermo SDK itself is cross-platform; this is a
+this looks vestigial upstream, but MARS ships `linux-x64` and would be carrying it. The managed Thermo SDK itself is cross-platform; this is a
 project-reference shape, and worth raising upstream rather than working around.
 
 **It is not consumable as a package.** No `GeneratePackageOnBuild`, so there is no NuGet
@@ -307,9 +310,7 @@ Staging, smallest dependency first:
 3. **RAW input**, which adds the vendor chain and its Windows-only transitive DLL.
 
 Keep the byte-splice path for mzML in and mzML out until 2 lands, then decide whether to
-retire it on the evidence rather than in advance. Note that mzMLb output on `linux-arm64` and
-`osx-arm64` needs checking: `HDF.PInvoke.1.10` bundles native libhdf5 for Windows and Linux
-**x64**, and MARS ships arm64 artifacts.
+retire it on the evidence rather than in advance.
 
 Reproduce with the probes under `scratchpad/` - `rawprobe` for the reader, `pwizwrite` for the
 wrapper and writer.

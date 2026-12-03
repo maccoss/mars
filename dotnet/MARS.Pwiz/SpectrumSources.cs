@@ -48,10 +48,13 @@ public static class SpectrumSources
     /// Vendors this build carries a reader for AND can run on this machine.
     /// </summary>
     /// <remarks>
-    /// Architecture matters, not only the build. Thermo's SDK is managed and runs anywhere;
-    /// Bruker's and Sciex's are native x64, so an arm64 build stages libraries it cannot load.
-    /// Advertising them there would be a promise broken at the moment someone opens a file,
-    /// which is exactly what this list exists to avoid.
+    /// Architecture matters, not only the build. All three vendor SDKs are x64 only: Thermo's
+    /// RawFileReader is managed but its assembly is marked x64, and Bruker's and Sciex's are
+    /// native x64 libraries. An arm64 build stages them and cannot load them. The operating
+    /// system matters too: Bruker ships Windows and Linux libraries and none for macOS.
+    /// Advertising any of these where they cannot load would be a promise broken at the moment
+    /// someone opens a file, which is exactly what this list exists to avoid. MARS releases
+    /// are x64 only for this reason.
     /// </remarks>
     private static readonly HashSet<string> LinkedVendors = BuildLinkedVendors();
 
@@ -59,17 +62,17 @@ public static class SpectrumSources
     {
         var vendors = new HashSet<string>(StringComparer.Ordinal);
 #if !MARS_NO_PWIZ
-        vendors.Add("Thermo");
+        if (RuntimeInformation.ProcessArchitecture != Architecture.X64) return vendors;
 
-        bool nativeX64 = RuntimeInformation.ProcessArchitecture == Architecture.X64;
-        if (nativeX64)
+        vendors.Add("Thermo");
+        if (!OperatingSystem.IsMacOS())
         {
             vendors.Add("Bruker or Agilent");
             vendors.Add("Bruker");
-#if MARS_SCIEX
-            vendors.Add("Sciex");
-#endif
         }
+#if MARS_SCIEX
+        vendors.Add("Sciex");
+#endif
 #endif
         return vendors;
     }
@@ -125,9 +128,23 @@ public static class SpectrumSources
 #if MARS_NO_PWIZ
         throw new NotSupportedException(
             $"Reading {vendor} data ({extension}) needs pwiz-sharp, and this build of MARS was "
-            + "made without it. Rebuild with -p:PwizSharpDir=<path>/pwiz/pwiz-sharp "
+            + "made without it. Rebuild with -p:PwizDir=<path>/pwiz "
             + "-p:IAgreeToVendorLicenses=true, or convert to mzML first.");
 #else
+        // Checked before the reader is tried, because the SDK failing to load on the wrong
+        // architecture looks exactly like the SDK never having been built in, and the message
+        // below would send the user after the wrong fix.
+        if (!LinkedVendors.Contains(vendor))
+        {
+            throw new NotSupportedException(
+                RuntimeInformation.ProcessArchitecture != Architecture.X64
+                    ? $"Reading {vendor} data ({extension}) needs an x64 build of MARS: the vendor's "
+                      + $"reader is x64 only and this process is {RuntimeInformation.ProcessArchitecture}. "
+                      + "Windows on Arm and Apple silicon run the x64 build under emulation."
+                    : $"Reading {vendor} data ({extension}) is not possible on this operating system: "
+                      + "the vendor ships no library for it.");
+        }
+
         try
         {
             return new PwizSpectrumSource(path);
@@ -140,7 +157,7 @@ public static class SpectrumSources
             // Saying which knob is missing beats a load-failure stack trace.
             throw new NotSupportedException(
                 $"This build cannot read {vendor} data ({extension}): the vendor SDK was not "
-                + "available when pwiz-sharp was built. Rebuild pwiz-sharp with "
+                + "available when pwiz was built. Rebuild with "
                 + $"-p:IAgreeToVendorLicenses=true. ({ex.GetType().Name}: {ex.Message})", ex);
         }
 #endif

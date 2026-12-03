@@ -27,12 +27,12 @@ dotnet build -c Release -warnaserror
 
 ## Building With Vendor Support
 
-Needs a full pwiz-sharp working tree at the commit pinned in `dotnet/pwiz-sharp.json`. Without
-it MARS reads and writes mzML and nothing else, which is what CI builds by default.
+Needs a full working tree of pwiz master at the commit pinned in `dotnet/pwiz-sharp.json`.
+`PwizDir` is the repository root. Without it MARS cannot open a `.raw`, so always build with it.
 
 ```bash
 cd dotnet
-dotnet build -c Release -p:PwizSharpDir=<path>/pwiz/pwiz-sharp -p:IAgreeToVendorLicenses=true
+dotnet build -c Release -p:PwizDir=<path>/pwiz -p:IAgreeToVendorLicenses=true
 ```
 
 ## Running Calibration on Example Data

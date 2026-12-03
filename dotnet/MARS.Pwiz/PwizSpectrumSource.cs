@@ -123,6 +123,15 @@ internal sealed class PwizSpectrumSource : ISpectrumSource
             : spectrum;
     }
 
+    /// <summary>
+    /// The RF generator temperatures from a Thermo run's status log. Other vendors' files are
+    /// not read for them: the sensors are the Thermo linear ion trap's.
+    /// </summary>
+    public TemperatureSet? ReadTemperatures() =>
+        string.Equals(System.IO.Path.GetExtension(Path), ".raw", StringComparison.OrdinalIgnoreCase)
+            ? ThermoStatusLog.Read(Path)
+            : null;
+
     public void Dispose()
     {
         _spectra.Dispose();

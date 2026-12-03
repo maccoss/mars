@@ -14,7 +14,7 @@
 
     Point it somewhere else with:
 
-        dotnet build -p:PwizSharpDir=<path-to>/pwiz/pwiz-sharp
+        dotnet build -p:PwizDir=<path-to>/pwiz
   -->
   <PropertyGroup>
     <RootNamespace>MARS.Pwiz</RootNamespace>
@@ -62,6 +62,7 @@
     <Compile Remove="PwizWriteBackend.cs" />
     <Compile Remove="PwizSpectrumSource.cs" />
     <Compile Remove="VendorReaders.cs" />
+    <Compile Remove="ThermoStatusLog.cs" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(PwizAvailable)' == 'true'">
@@ -89,6 +90,19 @@
     -->
     <ProjectReference Include="$(PwizThermoProject)"
                       Condition="Exists('$(PwizThermoProject)')" />
+
+    <!--
+      The Thermo SDK's own data interfaces, for reading the status log. pwiz does not surface
+      it, so ThermoStatusLog asks the SDK through ThermoRawFile.Raw, and that needs the
+      interface types at compile time. A project reference does not pass on the plain
+      assembly references of the project it points at, so this names the one it needs. Not
+      copied: Thermo.csproj already puts it in the output. Thermo.csproj extracts it from the
+      vendor archive before this project resolves its references.
+    -->
+    <Reference Include="ThermoFisher.CommonCore.Data" Condition="Exists('$(PwizThermoProject)')">
+      <HintPath>$(PwizDir)\vendor-assemblies\Thermo\ThermoFisher.CommonCore.Data.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
 
     <!-- Bruker: BAF, TSF and TDF including PASEF. Windows and Linux, from separate archives. -->
     <ProjectReference Include="$(PwizBrukerProject)"
@@ -158,10 +172,10 @@
   <Target Name="ReportPwizAvailability" BeforeTargets="Build">
     <Message Condition="'$(PwizAvailable)' == 'true'"
              Importance="normal"
-             Text="MARS.Pwiz: building against pwiz-sharp at $(PwizSharpDir)" />
+             Text="MARS.Pwiz: building against ProteoWizard at $(PwizDir)" />
     <Message Condition="'$(PwizAvailable)' != 'true'"
              Importance="normal"
-             Text="MARS.Pwiz: no pwiz-sharp at $(PwizSharpDir); mzML output only. Set -p:PwizSharpDir to enable mzXML and mzMLb." />
+             Text="MARS.Pwiz: no ProteoWizard at $(PwizDir); mzML output only. Set -p:PwizDir to enable mzXML and mzMLb." />
   </Target>
 
 </Project>

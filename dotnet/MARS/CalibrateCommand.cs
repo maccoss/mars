@@ -129,16 +129,19 @@ public static class CalibrateCommand
 
         foreach (string file in mzmlFiles) sourceByFile[file] = SpectrumSources.Open(file);
 
-        // The temperature CSVs are the RF generator sensors of a linear ion trap, so they
-        // describe the MS2 spectra only when the trap recorded them. Checked before any log is
-        // read, so a cohort that cannot use them does not first report loading them.
+        // The temperatures are the RF generator sensors of a linear ion trap, so they describe
+        // the MS2 spectra only when the trap recorded them. Checked before any log is read, so
+        // a cohort that cannot use them does not first report loading them. A .raw file's come
+        // from its own status log; an mzML's, which carries no status log, from
+        // --temperature-dir.
         var filesWithTemperature = new Dictionary<MarsFeature, int>();
-        if (temperatureDirectory is not null
-            && !TemperaturesDoNotApply(mzmlFiles, f => sourceByFile[f].Analyzer))
+        if (!TemperaturesDoNotApply(mzmlFiles, f => sourceByFile[f].Analyzer, warn: temperatureDirectory is not null))
         {
             foreach (string file in mzmlFiles)
             {
-                TemperatureSet temperatures = TemperatureCsvReader.Find(file, temperatureDirectory, Log.Info);
+                if (TemperaturesFor(sourceByFile[file], temperatureDirectory) is not TemperatureSet temperatures)
+                    continue;
+
                 temperatureByFile[file] = temperatures;
                 foreach (MarsFeature feature in temperatures.Features)
                 {
@@ -547,18 +550,93 @@ public static class CalibrateCommand
     /// temperature-regulated and the instrument may already correct for what is left; on test
     /// runs neither their own sensors nor the trap's lowered the leave-one-file-out error.
     /// </summary>
+    /// <param name="files">The input files.</param>
+    /// <param name="analyzerOf">The MS2 analyzer of each.</param>
+    /// <param name="warn">
+    /// Whether to say so. Only when the user passed --temperature-dir: an Orbitrap or Astral
+    /// .raw has no RF generator sensors in its status log to begin with, so there is nothing
+    /// to warn about unless temperatures were asked for.
+    /// </param>
     internal static bool TemperaturesDoNotApply(
-        IReadOnlyList<string> files, Func<string, MassAnalyzerClass> analyzerOf)
+        IReadOnlyList<string> files, Func<string, MassAnalyzerClass> analyzerOf, bool warn = true)
     {
         if (FirstHighResolutionFile(files, analyzerOf) is not string notTrap) return false;
 
-        Log.Warn(
-            $"{Path.GetFileName(notTrap)} records its MS2 spectra with a high-resolution analyzer, " +
-            "so --temperature-dir is ignored. The temperature features are the linear ion trap's " +
-            "RF generator sensors and are used only for ion trap MS2 data; Orbitrap and Astral " +
-            "analyzers regulate their own temperature, and on test runs neither their sensors " +
-            "nor the trap's lowered the error.");
+        if (warn)
+        {
+            Log.Warn(
+                $"{Path.GetFileName(notTrap)} records its MS2 spectra with a high-resolution analyzer, " +
+                "so --temperature-dir is ignored. The temperature features are the linear ion trap's " +
+                "RF generator sensors and are used only for ion trap MS2 data; Orbitrap and Astral " +
+                "analyzers regulate their own temperature, and on test runs neither their sensors " +
+                "nor the trap's lowered the error.");
+        }
+
         return true;
+    }
+
+    /// <summary>
+    /// A run's RF generator temperatures: from the file's own status log when it carries one,
+    /// otherwise from the CSVs in <paramref name="temperatureDirectory"/>, otherwise none.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A Thermo <c>.raw</c> records the sensors in its status log, so it needs no exported
+    /// CSVs and its log wins over any that are present: the log is the instrument's own record
+    /// of the run, and a CSV beside it can only be a copy of it or a mismatch.
+    /// </para>
+    /// <para>
+    /// An mzML carries no status log, so for one the directory is the only source. Returns
+    /// null when there is no source at all, so a caller can tell "nothing was read" from "a
+    /// log was read and held none of the sensors", which is an empty set.
+    /// </para>
+    /// <para>
+    /// A status log that cannot be read is warned about and treated as absent rather than
+    /// failing the run: the temperatures are optional features, and the fallback model exists
+    /// for exactly a run without them.
+    /// </para>
+    /// </remarks>
+    internal static TemperatureSet? TemperaturesFor(ISpectrumSource source, string? temperatureDirectory)
+    {
+        string name = Path.GetFileName(source.Path);
+        TemperatureSet? fromFile;
+        try
+        {
+            fromFile = source.ReadTemperatures();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Warn($"Could not read the status log of {name}, so its RF temperatures are missing: {ex.Message}");
+            fromFile = null;
+        }
+
+        if (fromFile is { IsEmpty: false })
+        {
+            Log.Info($"Read {DescribeTemperatures(fromFile)} from the status log of {name}");
+            if (temperatureDirectory is not null)
+                Log.Debug($"  --temperature-dir is not used for {name}: it carries its own status log");
+            return fromFile;
+        }
+
+        if (temperatureDirectory is null) return fromFile;
+
+        return TemperatureCsvReader.Find(source.Path, temperatureDirectory, Log.Info);
+    }
+
+    /// <summary>"RFA1, RFA2 temperatures (767 readings)", for the log.</summary>
+    private static string DescribeTemperatures(TemperatureSet set)
+    {
+        var names = new List<string>();
+        int readings = 0;
+        foreach (MarsFeature feature in MarsFeatures.TemperatureFeatures)
+        {
+            if (set.Get(feature) is not TemperatureData trace) continue;
+            names.Add(MarsFeatures.TemperatureSourceOf(feature)!);
+            readings = Math.Max(readings, trace.Count);
+        }
+
+        names.Sort(StringComparer.Ordinal);
+        return $"{string.Join(", ", names)} temperatures ({readings:N0} readings)";
     }
 
     /// <summary>
@@ -788,8 +866,10 @@ public static class CalibrateCommand
                                          or a Skyline
                                          PRISM report
                   --diann-report <path>  DIA-NN report.parquet, for per-run RT windows
-                  --temperature-dir <d>  Directory of RFA1-/RFA2-/RFC1-/RFC2-
-                                         temperature CSVs (ion trap MS2 only)
+                  --temperature-dir <d>  For mzML input: directory of RFA1-/RFA2-/
+                                         RFC1-/RFC2- temperature CSVs. A .raw file
+                                         reads them from its own status log.
+                                         Ion trap MS2 only.
 
             Matching:
                   --output-format <fmt>  mzML (default), mzXML, mzMLb or mgf. mzML is

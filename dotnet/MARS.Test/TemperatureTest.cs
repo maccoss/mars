@@ -186,6 +186,116 @@ public sealed class TemperatureTest : IDisposable
         Assert.Equal(original.Fallback.PredictDelta(row), reloaded.Fallback.PredictDelta(row));
     }
 
+    /// <summary>
+    /// The labels exactly as a Stellar status log spells them, including RFC1's "Temp" and
+    /// the neighbouring readings that must not be mistaken for the four sensors.
+    /// </summary>
+    [Theory]
+    [InlineData("RFA1 Temperature {°C}", MarsFeature.Rfa1Temp)]
+    [InlineData("RFA2 Temperature {°C}", MarsFeature.Rfa2Temp)]
+    [InlineData("RFC1 Temp {°C}", MarsFeature.Rfc1Temp)]
+    [InlineData("RFC2 Temperature {°C}", MarsFeature.Rfc2Temp)]
+    [InlineData("RFC2 Temperature (°C):", MarsFeature.Rfc2Temp)]
+    public void StatusLogLabelsNameTheirSensor(string label, MarsFeature expected)
+    {
+        Assert.Equal(expected, StatusLogTemperatures.FeatureOf(label));
+    }
+
+    [Theory]
+    [InlineData("RFC1 Diode A Temp {°C}")]
+    [InlineData("RFC2 Diode B Temperature {°C}")]
+    [InlineData("RFA1 Modulation {V}")]
+    [InlineData("RFA2 RF Voltage {V}")]
+    [InlineData("RD Temperature {°C}")]
+    [InlineData("Ion Transfer Tube Temp {°C}")]
+    [InlineData("WFG Temperature {°C}")]
+    public void OtherStatusLogReadingsAreNotSensors(string label)
+    {
+        Assert.Null(StatusLogTemperatures.FeatureOf(label));
+    }
+
+    [Fact]
+    public void AStatusLogBecomesTheRunsTemperatureSet()
+    {
+        var traces = new (string, IReadOnlyList<double>, IReadOnlyList<string>)[]
+        {
+            ("RFA1 Temperature {°C}", new[] { 0.0, 0.5, 1.0 }, new[] { "49.2", "49.1", "49.0" }),
+            ("RFC1 Diode A Temp {°C}", new[] { 0.0, 0.5 }, new[] { "58.9", "58.9" }),
+            ("RFC1 Temp {°C}", new[] { 0.0, 0.5, 1.0 }, new[] { "37.4", "n/a", "37.6" }),
+            ("RFC2 Temperature {°C}", new[] { 0.0 }, new[] { "" }),
+        };
+
+        TemperatureSet set = StatusLogTemperatures.FromTraces(traces, "run.raw");
+
+        // RFC2 had no readable value, so it is missing rather than a zero-degree trace.
+        Assert.Equal(new[] { MarsFeature.Rfa1Temp, MarsFeature.Rfc1Temp }, set.Features.OrderBy(f => f));
+        Assert.Equal(49.1, set.At(MarsFeature.Rfa1Temp, 0.5), 6);
+
+        // The diode is a different sensor; the unreadable sample is skipped, not read as 0.
+        Assert.Equal(2, set.Get(MarsFeature.Rfc1Temp)!.Count);
+        Assert.Equal(37.4, set.At(MarsFeature.Rfc1Temp, 0.2), 6);
+        Assert.Equal(37.6, set.At(MarsFeature.Rfc1Temp, 0.9), 6);
+    }
+
+    /// <summary>A run that reports a fixed set of status log temperatures, or none.</summary>
+    private sealed class LoggedSource : ISpectrumSource
+    {
+        private readonly Func<TemperatureSet?> _temperatures;
+
+        public LoggedSource(string path, Func<TemperatureSet?> temperatures)
+        {
+            Path = path;
+            _temperatures = temperatures;
+        }
+
+        public string Path { get; }
+
+        public long Length => 0;
+
+        public double? AcquisitionStartTime => 0;
+
+        public MassAnalyzerClass Analyzer => MassAnalyzerClass.UnitResolution;
+
+        public IEnumerable<SpectrumRecord> ReadSpectra(int? msLevel = 2) => Array.Empty<SpectrumRecord>();
+
+        public TemperatureSet? ReadTemperatures() => _temperatures();
+
+        public void Dispose()
+        {
+        }
+    }
+
+    [Fact]
+    public void ARunsOwnStatusLogWinsOverTheCsvDirectory()
+    {
+        WriteTrace("RFA1", "run", 10.0, 0.0);
+        var logged = new TemperatureSet { Rfa1 = new TemperatureData(new[] { 0.0 }, new[] { 49.0 }, "RFA1") };
+        using var source = new LoggedSource(Path.Combine(_directory, "run.raw"), () => logged);
+
+        TemperatureSet? set = MARS.Cli.CalibrateCommand.TemperaturesFor(source, _directory);
+
+        Assert.Same(logged, set);
+    }
+
+    [Fact]
+    public void AnMzMLTakesItsTemperaturesFromTheCsvDirectory()
+    {
+        WriteTrace("RFA1", "run", 10.0, 0.0);
+        using var source = new LoggedSource(Path.Combine(_directory, "run.mzML"), () => null);
+
+        Assert.Equal(10.0, MARS.Cli.CalibrateCommand.TemperaturesFor(source, _directory)!.At(MarsFeature.Rfa1Temp, 1.0), 6);
+        Assert.Null(MARS.Cli.CalibrateCommand.TemperaturesFor(source, null));
+    }
+
+    [Fact]
+    public void AnUnreadableStatusLogIsMissingNotFatal()
+    {
+        using var source = new LoggedSource(
+            Path.Combine(_directory, "run.raw"), () => throw new InvalidDataException("corrupt"));
+
+        Assert.Null(MARS.Cli.CalibrateCommand.TemperaturesFor(source, null));
+    }
+
     [Fact]
     public void ATemperatureMissingFromSomeFilesIsNotUsed()
     {

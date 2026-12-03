@@ -117,26 +117,6 @@ decoy column - and warns when neither can work.
 > real DIA-NN output. Treat the first run against a real DIA-NN result as a check of the
 > reader as much as of the data.
 
-### Compression codecs on Arm Windows
-
-`Parquet.Net` delegates some codecs to a native library that is only published for
-`win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`. On the remaining platform MARS ships
-for - **Windows on Arm** - that library is absent, and parquet falls back to managed
-implementations for most codecs:
-
-| Codec | Without the native library |
-|---|---|
-| uncompressed, Snappy, Gzip, Brotli, Zstd | works |
-| LZ4, LZO | fails: "No compression codec for LZ4 is available on this platform" |
-
-Snappy is parquet's usual default, and what both DIA-NN and Skyline write, so this is
-unlikely to bite. If it does, the message names the codec, and the fix is to read the file on
-another platform or re-export it with Snappy.
-
-This applies to **any** parquet MARS reads, which includes a Skyline PRISM report exported as
-parquet, not only a DIA-NN library. Nothing else is affected: the PRISM CSV path,
-`.blib` and every part of mzML processing are pure managed.
-
 ## BiblioSpec (.blib)
 
 A `.blib` stores the **observed** m/z of each reference peak. Used directly, matching against
@@ -235,17 +215,29 @@ The reader is read-only and supports table B-trees, overflow chains, the record 
 UTF-8/UTF-16 text. It does not support indices, WAL or writing, none of which a library scan
 needs.
 
-## RF temperature logs (optional)
+## RF temperatures
 
-Up to four extra features become available when RF generator temperature traces are supplied:
+Up to four extra features come from the linear ion trap's RF generator temperatures: `RFA1`,
+`RFA2`, `RFC1` and `RFC2`. They are used for ion trap MS2 only.
+
+**From a `.raw` file, nothing to do.** A Thermo run records them in its status log, several
+hundred readings over a 24 minute Stellar run, and MARS reads them from there whenever the
+input is a `.raw`:
+
+```bash
+mars calibrate --library lib.parquet run1.raw run2.raw
+```
+
+**From mzML, export them.** mzML does not carry the status log, so for an mzML input the
+traces have to be exported from Xcalibur as chromatogram CSVs and passed in a directory:
 
 ```bash
 mars calibrate ... --temperature-dir temperature_csvs/
 ```
 
-Files are matched by name: `RFA1-`, `RFA2-`, `RFC1-` and `RFC2-{mzml base name}.csv`, exported
-from Xcalibur as chromatogram CSVs. Lookups are nearest-neighbor in retention time. A sensor is
-used only when every input file has its log; a model that uses any carries a fallback for runs
+Files are matched by name: `RFA1-`, `RFA2-`, `RFC1-` and `RFC2-{mzml base name}.csv`. For a
+`.raw` the status log wins over any CSV. Lookups are nearest-neighbor in retention time. A sensor
+is used only when every input file has its log; a model that uses any carries a fallback for runs
 without them (see `mars apply` in [cli-reference.md](cli-reference.md)).
 
 They contributed little on the reference cohort (importance below 0.01 each), so this is
