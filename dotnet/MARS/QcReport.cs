@@ -81,9 +81,13 @@ public static class QcReport
 
         if (calibrator.CrossValidation is CrossValidationReport cv)
         {
-            text.AppendLine("Cross-Validation (folds split by peptide)");
+            text.AppendLine(cv.ByRun
+                ? "Cross-Validation (folds split by input file)"
+                : "Cross-Validation (folds split by peptide)");
             text.AppendLine(new string('=', 40));
-            text.AppendLine($"Folds: {cv.Folds}  over {cv.Groups:N0} peptides");
+            text.AppendLine(cv.ByRun
+                ? $"Folds: {cv.Folds}, one per input file"
+                : $"Folds: {cv.Folds}  over {cv.Groups:N0} peptides");
             text.AppendLine();
             bool ppm = cv.PerFoldPpm is not null;
             text.AppendLine(ppm
@@ -97,6 +101,8 @@ public static class QcReport
                       $"  {cv.PerFoldPpm[i].Rms,10:F2}  {fold.MadReduction,9:F1}%  {fold.PearsonR,10:F4}"
                     : $"  {i + 1,4}  {fold.Rows,10:N0}  {fold.Mad,10:F4} {fold.Rms,10:F4}" +
                       $"  {fold.MadReduction,9:F1}%  {fold.PearsonR,10:F4}");
+                if (cv.RunOfFold is int[] runOfFold && runOfFold[i] >= 0 && runOfFold[i] < inputFiles.Count)
+                    text.AppendLine($"        held out {Path.GetFileName(inputFiles[runOfFold[i]])}");
             }
 
             text.AppendLine();
@@ -112,8 +118,17 @@ public static class QcReport
                 (cv.InSamplePpm is FoldMetrics ip ? $" ({ip.Mad:F2} ppm)" : string.Empty) +
                 $"; gap to the estimate above {cv.OptimismMad:F4} Th ({OptimismVerdict(cv)})");
             text.AppendLine();
-            text.AppendLine("  Every row above was scored by a model that never saw its peptide,");
-            text.AppendLine("  so this is the estimate for a run the model was not fitted to.");
+            if (cv.ByRun)
+            {
+                text.AppendLine("  Every row above was scored by a model fitted to the other files only,");
+                text.AppendLine("  so this is what a frozen model does to a run it has never seen -");
+                text.AppendLine("  what mars apply does to new data.");
+            }
+            else
+            {
+                text.AppendLine("  Every row above was scored by a model that never saw its peptide,");
+                text.AppendLine("  so this is the estimate for a run the model was not fitted to.");
+            }
             text.AppendLine("  The figures at the top of this report describe THESE files, which the");
             text.AppendLine("  applied model was fitted to - as mass calibration normally is.");
             text.AppendLine($"  {DescribeSpread(cv)}");

@@ -88,6 +88,23 @@ public sealed class FeatureScaleTest
         Assert.False(scale.HasZeros);
     }
 
+    /// <summary>
+    /// Zeros that the sample's stride steps over are still zeros. With every other row zero
+    /// across 40,000 rows the sample can be all positives; the zero column must not depend on
+    /// that, or the zero rows would map to NaN and vanish from the figure.
+    /// </summary>
+    [Fact]
+    public void ZerosTheSampleSkipsStillGetTheZeroColumn()
+    {
+        double[] counts = IonCounts(40000);
+        double[] values = new double[counts.Length];
+        for (int i = 0; i < values.Length; i++) values[i] = i % 2 == 1 ? 0 : Math.Max(counts[i], 1.0);
+
+        FeatureScale scale = FeatureScale.For(values);
+        Assert.True(scale.IsLog);
+        Assert.True(scale.HasZeros);
+    }
+
     [Fact]
     public void LeavesASpreadOutFeatureLinear()
     {

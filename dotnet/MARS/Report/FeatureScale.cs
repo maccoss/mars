@@ -74,6 +74,18 @@ internal sealed class FeatureScale
         if (!(low >= 0) || !(high > low)) return linear;
         if (Quantile(sample, 0.9) > low + (0.3 * (high - low))) return linear;
 
+        // Zeros and negatives are judged on every value, not the sample. The sample is a
+        // stride through the input, so a feature whose zeros fall between its picks - every
+        // other row, say - would look zero-free, and its zero rows would map to NaN and drop
+        // out of the figure instead of filling the zero column. A negative value has no place
+        // on a log axis at all.
+        bool hasZeros = false;
+        foreach (double v in values)
+        {
+            if (v < 0) return linear;
+            if (v == 0) hasZeros = true;
+        }
+
         // The sample is sorted, so the positive values are its tail.
         int firstPositive = Array.FindIndex(sample, v => v > 0);
         if (firstPositive < 0 || sample.Length - firstPositive < 10) return linear;
@@ -82,7 +94,7 @@ internal sealed class FeatureScale
         double positiveHigh = Quantile(positive, HighQuantile);
         if (!(positiveLow > 0) || !(positiveHigh > positiveLow)) return linear;
 
-        return new FeatureScale(true, firstPositive > 0, Math.Log10(positiveLow), Math.Log10(positiveHigh));
+        return new FeatureScale(true, hasZeros, Math.Log10(positiveLow), Math.Log10(positiveHigh));
     }
 
     /// <summary>
