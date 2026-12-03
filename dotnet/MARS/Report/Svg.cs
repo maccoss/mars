@@ -94,6 +94,15 @@ public sealed class Svg
         return this;
     }
 
+    public Svg Circle(double cx, double cy, double r, string fill, string? extra = null)
+    {
+        _body.Append("<circle cx=\"").Append(F(cx)).Append("\" cy=\"").Append(F(cy))
+             .Append("\" r=\"").Append(F(r)).Append("\" fill=\"").Append(fill).Append('"');
+        if (extra is not null) _body.Append(' ').Append(extra);
+        _body.Append("/>");
+        return this;
+    }
+
     /// <summary>
     /// Places a raster image in the plot area. Used for the density layers, which are far
     /// smaller as a compressed image than as one rectangle per cell.
@@ -109,7 +118,7 @@ public sealed class Svg
 
     /// <summary>Serializes to an inline SVG element, sized to scale with its container.</summary>
     public override string ToString() =>
-        $"<svg viewBox=\"0 0 {Width} {Height}\" width=\"100%\" height=\"auto\" " +
+        $"<svg viewBox=\"0 0 {Width} {Height}\" width=\"100%\" " +
         "xmlns=\"http://www.w3.org/2000/svg\" font-family=\"system-ui, -apple-system, Segoe UI, sans-serif\">" +
         _body + "</svg>";
 }

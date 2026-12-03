@@ -60,6 +60,9 @@ public sealed class CorrectionWorkspace
 
     public double[] Row => _row;
 
+    /// <summary>One spectrum's temperatures, index-aligned with <see cref="MarsFeatures.TemperatureFeatures"/>.</summary>
+    public double[] Temperatures { get; } = new double[MarsFeatures.TemperatureFeatures.Length];
+
     public void EnsureCapacity(int peakCount, int featureCount)
     {
         int needed = peakCount * featureCount;
@@ -139,10 +142,14 @@ public sealed class SpectrumCorrector
             ? spectrum.AbsoluteTime
             : spectrum.AbsoluteTime - _calibrator.AbsoluteTimeOffset;
 
-        double rfa2 = temperatures?.Rfa2 is { } a ? a.TemperatureAt(spectrum.RetentionTime) : 0.0;
-        double rfc2 = temperatures?.Rfc2 is { } c ? c.TemperatureAt(spectrum.RetentionTime) : 0.0;
-        if (double.IsNaN(rfa2)) rfa2 = 0.0;
-        if (double.IsNaN(rfc2)) rfc2 = 0.0;
+        // A missing trace is 0.0, the value the boosting implementation maps a non-finite
+        // feature to in training.
+        double[] temperature = workspace.Temperatures;
+        for (int t = 0; t < temperature.Length; t++)
+        {
+            double value = temperatures?.At(MarsFeatures.TemperatureFeatures[t], spectrum.RetentionTime) ?? 0.0;
+            temperature[t] = double.IsNaN(value) ? 0.0 : value;
+        }
 
         bool needNeighbors = _calibrator.Features.NeedsNeighborDensity && injectionTime > 0;
         if (needNeighbors)
@@ -166,7 +173,7 @@ public sealed class SpectrumCorrector
                 features[rowStart + j] = FeatureValue(
                     _features[j], peakMz, peakIntensity, fragmentIons, injectionTime,
                     logTic, ticInjectionTime, absoluteTime, spectrum.PrecursorMzCenter,
-                    rfa2, rfc2, neighbors, needNeighbors, i, n);
+                    temperature, neighbors, needNeighbors, i, n);
             }
         }
 
@@ -218,8 +225,7 @@ public sealed class SpectrumCorrector
         double ticInjectionTime,
         double absoluteTime,
         double precursorMz,
-        double rfa2,
-        double rfc2,
+        double[] temperature,
         double[] neighbors,
         bool haveNeighbors,
         int peakIndex,
@@ -245,12 +251,20 @@ public sealed class SpectrumCorrector
                 return ticInjectionTime;
             case MarsFeature.FragmentIons:
                 return fragmentIons;
+
+            // Slots in the order of MarsFeatures.TemperatureFeatures. Spelled out rather than
+            // looked up: this runs for every feature of every peak.
+            case MarsFeature.Rfa2Temp:
+                return temperature[0];
+            case MarsFeature.Rfc2Temp:
+                return temperature[1];
+            case MarsFeature.Rfa1Temp:
+                return temperature[2];
+            case MarsFeature.Rfc1Temp:
+                return temperature[3];
             default:
                 break;
         }
-
-        if (feature == MarsFeature.Rfa2Temp) return rfa2;
-        if (feature == MarsFeature.Rfc2Temp) return rfc2;
 
         for (int w = 0; w < MarsFeatures.NeighborFeatures.Length; w++)
         {

@@ -124,6 +124,27 @@ public class MassAnalyzerTest
     }
 
     /// <summary>
+    /// The temperature features are the linear ion trap's RF sensors, so a cohort with any
+    /// Orbitrap or Astral MS2 run does not use them. A file that does not name its analyzer
+    /// keeps them: the user passed the temperatures, and nothing says the trap was not used.
+    /// </summary>
+    [Fact]
+    public void TemperaturesAreForIonTrapMs2Only()
+    {
+        var analyzers = new Dictionary<string, MassAnalyzerClass>
+        {
+            ["stellar.mzML"] = MassAnalyzerClass.UnitResolution,
+            ["silent.mzML"] = MassAnalyzerClass.Unknown,
+            ["lumos-ftms.mzML"] = MassAnalyzerClass.HighResolution,
+        };
+
+        Assert.Equal("lumos-ftms.mzML", CalibrateCommand.FirstHighResolutionFile(
+            analyzers.Keys.ToList(), f => analyzers[f]));
+        Assert.Null(CalibrateCommand.FirstHighResolutionFile(
+            ["stellar.mzML", "silent.mzML"], f => analyzers[f]));
+    }
+
+    /// <summary>
     /// A file that does not name its analyzer is not evidence of a mixed cohort. Warning on
     /// it would fire on most mzML in existence, and a warning that always fires is noise.
     /// </summary>

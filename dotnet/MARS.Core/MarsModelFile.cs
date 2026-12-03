@@ -50,6 +50,23 @@ public sealed class MarsModelFile
     public CrossValidationDto? CrossValidation { get; set; }
 
     /// <summary>
+    /// The model fitted without the temperature features, applied to a run whose temperature
+    /// logs are missing. Null when the model uses no temperature feature.
+    /// </summary>
+    /// <remarks>
+    /// Optional, so the format version stands: a file without it loads as before, and an
+    /// older reader that does not know the field ignores it.
+    /// </remarks>
+    public FallbackDto? Fallback { get; set; }
+
+    public sealed class FallbackDto
+    {
+        public List<string> FeatureNames { get; set; } = new();
+
+        public GbtModelDto Model { get; set; } = new();
+    }
+
+    /// <summary>
     /// What the fold models scored on the peptides they did not train on. Recorded so a
     /// model file states its own honest accuracy rather than only the accuracy it achieved
     /// on the rows it was built from.
@@ -58,8 +75,15 @@ public sealed class MarsModelFile
     {
         public int Folds { get; set; }
 
-        /// <summary>Distinct peptides the folds were dealt over.</summary>
+        /// <summary>Distinct peptides, or input files, the folds were dealt over.</summary>
         public int Groups { get; set; }
+
+        /// <summary>
+        /// "file" when each fold held out one whole input file (<c>--cv-by-file</c>); null
+        /// when the folds were split by peptide, which is what files written before this
+        /// field existed always did.
+        /// </summary>
+        public string? SplitBy { get; set; }
 
         public double OutOfFoldMad { get; set; }
 
@@ -241,12 +265,20 @@ public static class MarsModelIo
                 WeightByIntensity = calibrator.Options.WeightByIntensity,
             },
             Model = ToDto(calibrator.Model),
+            Fallback = calibrator.Fallback is not MzCalibrator fallback
+                ? null
+                : new MarsModelFile.FallbackDto
+                {
+                    FeatureNames = new List<string>(fallback.Features.Names()),
+                    Model = ToDto(fallback.Model),
+                },
             CrossValidation = calibrator.CrossValidation is not CrossValidationReport cv
                 ? null
                 : new MarsModelFile.CrossValidationDto
                 {
                     Folds = cv.Folds,
                     Groups = cv.Groups,
+                    SplitBy = cv.ByRun ? "file" : null,
                     OutOfFoldMad = cv.OutOfFold.Mad,
                     OutOfFoldRms = cv.OutOfFold.Rms,
                     OutOfFoldPearsonR = cv.OutOfFold.PearsonR,
@@ -296,22 +328,7 @@ public static class MarsModelIo
         // every m/z it touched.
         FeatureSet features = FeatureSet.FromNames(file.FeatureNames);
 
-        GradientBoostedTrees model = GradientBoostedTrees.FromModelData(new GbtModelData
-        {
-            BaseScore = file.Model.BaseScore,
-
-            // A file written before these two fields existed carries the same information in
-            // its feature name list, and MARS only ever fits squared error, so derive rather
-            // than reject.
-            FeatureCount = file.Model.FeatureCount > 0 ? file.Model.FeatureCount : features.Count,
-            Objective = file.Model.Objective,
-            Feature = file.Model.Feature,
-            Threshold = file.Model.Threshold,
-            Left = file.Model.Left,
-            Right = file.Model.Right,
-            Leaf = file.Model.Leaf,
-            TreeRoot = file.Model.TreeRoot,
-        });
+        GradientBoostedTrees model = FromDto(file.Model, features);
 
         var options = new CalibrationOptions
         {
@@ -330,6 +347,32 @@ public static class MarsModelIo
             WeightByIntensity = file.Options.WeightByIntensity,
         };
 
-        return new MzCalibrator(features, model, file.AbsoluteTimeOffset, options, null, null);
+        var calibrator = new MzCalibrator(features, model, file.AbsoluteTimeOffset, options, null, null);
+        if (file.Fallback is MarsModelFile.FallbackDto fallback)
+        {
+            FeatureSet fallbackFeatures = FeatureSet.FromNames(fallback.FeatureNames);
+            calibrator.Fallback = new MzCalibrator(
+                fallbackFeatures, FromDto(fallback.Model, fallbackFeatures), file.AbsoluteTimeOffset, options, null, null);
+        }
+
+        return calibrator;
     }
+
+    private static GradientBoostedTrees FromDto(MarsModelFile.GbtModelDto dto, FeatureSet features) =>
+        GradientBoostedTrees.FromModelData(new GbtModelData
+        {
+            BaseScore = dto.BaseScore,
+
+            // A file written before these two fields existed carries the same information in
+            // its feature name list, and MARS only ever fits squared error, so derive rather
+            // than reject.
+            FeatureCount = dto.FeatureCount > 0 ? dto.FeatureCount : features.Count,
+            Objective = dto.Objective,
+            Feature = dto.Feature,
+            Threshold = dto.Threshold,
+            Left = dto.Left,
+            Right = dto.Right,
+            Leaf = dto.Leaf,
+            TreeRoot = dto.TreeRoot,
+        });
 }

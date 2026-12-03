@@ -70,7 +70,8 @@ public sealed class FragmentMatcher
     /// The features a match table must collect for this matcher's output. Temperature
     /// features are only included when a temperature trace is available.
     /// </summary>
-    public static MarsFeature[] CollectedFeatures(InjectionTimeUse injectionTime, bool rfa2, bool rfc2)
+    public static MarsFeature[] CollectedFeatures(
+        InjectionTimeUse injectionTime, ISet<MarsFeature>? temperatures = null)
     {
         var features = new List<MarsFeature>(MarsFeatures.Count)
         {
@@ -94,8 +95,11 @@ public sealed class FragmentMatcher
             features.AddRange(MarsFeatures.RatioFeatures);
         }
 
-        if (rfa2) features.Add(MarsFeature.Rfa2Temp);
-        if (rfc2) features.Add(MarsFeature.Rfc2Temp);
+        foreach (MarsFeature feature in MarsFeatures.TemperatureFeatures)
+        {
+            if (temperatures is not null && temperatures.Contains(feature)) features.Add(feature);
+        }
+
         return features.ToArray();
     }
 
@@ -145,8 +149,11 @@ public sealed class FragmentMatcher
         double logTic = Math.Log10(Math.Max(spectrum.SummedIntensity, 1.0));
         double ticInjectionTime = hasInjectionTime ? spectrum.SummedIntensity * injectionTime : double.NaN;
 
-        double rfa2 = temperatures?.Rfa2 is { } a ? a.TemperatureAt(spectrum.RetentionTime) : double.NaN;
-        double rfc2 = temperatures?.Rfc2 is { } c ? c.TemperatureAt(spectrum.RetentionTime) : double.NaN;
+        Span<double> temperature = stackalloc double[MarsFeatures.TemperatureFeatures.Length];
+        for (int t = 0; t < temperature.Length; t++)
+        {
+            temperature[t] = temperatures?.At(MarsFeatures.TemperatureFeatures[t], spectrum.RetentionTime) ?? double.NaN;
+        }
 
         double lowestUsableMz = mz[0] - MaxToleranceAt(mz[0]);
         double highestUsableMz = mz[mz.Length - 1] + MaxToleranceAt(mz[mz.Length - 1]);
@@ -237,8 +244,11 @@ public sealed class FragmentMatcher
                     }
                 }
 
-                if (table.Has(MarsFeature.Rfa2Temp)) table.Set(MarsFeature.Rfa2Temp, rfa2);
-                if (table.Has(MarsFeature.Rfc2Temp)) table.Set(MarsFeature.Rfc2Temp, rfc2);
+                for (int t = 0; t < temperature.Length; t++)
+                {
+                    MarsFeature feature = MarsFeatures.TemperatureFeatures[t];
+                    if (table.Has(feature)) table.Set(feature, temperature[t]);
+                }
 
                 table.DeltaMz.Add(observedMz - expectedMz);
                 table.ObservedIntensity.Add(observedIntensity);

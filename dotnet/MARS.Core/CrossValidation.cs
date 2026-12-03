@@ -44,6 +44,15 @@ public sealed class CrossValidationReport
     public required FoldMetrics[] PerFold { get; init; }
 
     /// <summary>
+    /// The input file each fold held out, as an index into the input files, when the folds
+    /// were split by file; null when they were split by peptide.
+    /// </summary>
+    public int[]? RunOfFold { get; init; }
+
+    /// <summary>True when each fold held out one whole input file.</summary>
+    public bool ByRun => RunOfFold is not null;
+
+    /// <summary>
     /// Metrics over every row's out-of-fold prediction pooled together. This is the honest
     /// headline number: every row was scored by a model that never saw its peptide.
     /// </summary>

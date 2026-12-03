@@ -34,14 +34,81 @@ What would settle it, roughly in order:
    working, not whether it works at all.
 3. **Watch `absolute_time` specifically.** It is re-based per fit, so a model carries A's
    time origin. Transfer either has to re-base against B or drop the feature. This is the
-   most likely thing to break quietly.
+   most likely thing to break quietly, and it is why new models no longer use the feature
+   at all; only older model files carry it. `--cv-by-file` measures transfer between the runs of
+   one cohort without the three-step recipe above.
 4. **Consider what "same platform" means for the feature set.** A model trained with RF
-   temperature features cannot be applied to a run without those logs; loading fails cleanly
-   rather than silently, which is correct, but it constrains what a broadly applicable model
-   can use.
+   temperature features carries a fallback fitted without them, which `mars apply` uses on a
+   run that has no logs; but the fallback is a weaker model, so a broadly applicable model
+   is better off without features that only some runs can supply.
 
 If transfer works, the practical payoff is large: no library required for routine runs, and
 a correction that does not depend on how many peptides happened to be identified.
+
+## Instrument temperatures beyond the Stellar
+
+MARS reads four temperatures, all from the Stellar's RF generators (`RFA1-`, `RFA2-`,
+`RFC1-`, `RFC2-` CSVs). On the Stellar the linear ion trap is the mass analyzer, so those are
+the right sensors. On other platforms they are not, and a temperature only means anything to
+the model if it belongs to **the analyzer that recorded the MS2 scans**, since every row MARS
+fits is an MS2 fragment:
+
+| Platform | MS2 analyzer | Sensors that belong to it | Not these |
+|---|---|---|---|
+| Stellar | linear ion trap | RFA1, RFA2, RFC1, RFC2 | |
+| Tribrid (Lumos and later), `FTMS` MS2 | Orbitrap | FT CE Temp (Pos or Neg, by polarity), FT Peltier Temperature, Analyzer Temp | RFA/RFC: those drive the ion trap |
+| Tribrid, `ITMS` MS2 | linear ion trap | RFA1, RFA2, RFC1, RFC2, as on the Stellar | FT sensors |
+| Orbitrap Astral | Astral | Detector temp., and possibly Ambient temp. and PCB temp. | Orbitrap block temp.: that is the MS1 analyzer |
+
+On the Lumos the trap sensors carry the Stellar's labels - `RFA1 Temperature`, `RFA2
+Temperature`, `RFC2 Temperature` - except RFC1: the Stellar logs `RFC1 Temp`, while the Lumos
+logs only `RFC1 Ambient Temp` and two `RFC1 Diode` temperatures. Which of those stands in for
+the Stellar's RFC1 needs settling before an ITMS Tribrid model uses it.
+
+The analyzer is in each scan's filter string (`FTMS`, `ITMS`, `ASTMS`) and in the mzML
+instrument configuration the scan refers to, so a reader can choose the sensor set per scan
+rather than per instrument. A Tribrid method can read MS2 out in either analyzer, even
+within one run.
+
+How much these sensors move, from the status logs (most within one run / spread of the run
+medians):
+
+- **Stellar**, 6 to 12 runs: RFA2 up to 3.6 / 0.5 C, RFA1 3.5 / 4.1 C, RFC1 1.0 / 7.6 C,
+  RFC2 0.9 / 2.2 C.
+- **Orbitrap Fusion Lumos**, 4 runs from one 2019 batch: FT CE Temp constant (39.0 C Neg,
+  39.5 C Pos), Analyzer Temp constant at 32 C, FT Peltier 34.9 to 35.1 C - one 0.1 C step.
+- **Orbitrap Astral Zoom**, 18 runs over two days: Detector 0.4 / 0.3 C, Ambient 0.4 /
+  0.3 C (logged in 0.1 C steps), PCB 0.02 / 0.01 C. The FAIMS electrode temperatures read 0
+  when FAIMS is not fitted.
+
+The Orbitrap and Astral analyzers are temperature-regulated, and it shows: their sensors
+move by tenths of a degree where the Stellar's RF coils move by degrees. None of the
+temperatures lowered the leave-one-file-out error on any platform tried (`--cv-by-file`,
+expected error on new data):
+
+| Data | Sensors given to the model | Without | With |
+|---|---|---|---|
+| Stellar, 6 GPF runs | RFA2 + RFC2, RFA1 + RFC1, or all four | 0.0820 Th, 38.3% reduction | 0.0819 to 0.0821 Th, 38.1 to 38.3% |
+| Lumos, 4 runs, FTMS MS2 | FT Peltier, FT CE Temp Pos and Neg, Analyzer Temp | 0.0013 Th, 8.4% reduction | 0.0013 Th, 7.8% |
+| Astral Zoom, 4 runs | Detector, Ambient, PCB center | 0.0009 Th, 4.2% reduction | 0.0009 Th, 4.4% |
+
+On the Lumos the temperatures slightly hurt every fold; on the Astral they changed the
+reduction by 0.2 points, inside what a refit moves it. Orbitrap and Astral MS2 also leave far
+less for MARS to correct at all: the model takes 4 to 8% off their error, against 38% on the
+Stellar runs.
+
+**Decided:** the temperature features stay, for linear ion trap MS2 only. The Orbitrap and
+Astral analyzers are regulated, and the instrument may already be correcting for their
+temperature; that is why the Stellar was the platform to try. `calibrate` and `qc` now ignore
+`--temperature-dir`, with a warning, when any input file's MS2 analyzer is high-resolution,
+and `apply` uses the fallback model for such a file.
+A file that does not name its analyzer keeps them.
+
+What is still open: which Lumos RFC1 reading stands in for the Stellar's (above); reading the
+status log natively (see "Reading vendor RAW directly" below) rather than through per-sensor
+CSVs; gating per scan rather than per run, for Tribrid methods that read MS2 out in both
+analyzers; and recording in the model file which sensors it was fitted with, so `mars apply`
+can refuse a run from another platform rather than feed it the wrong sensor.
 
 ## Whether a robust loss beats trimming on more data
 

@@ -48,7 +48,8 @@ public static class QcCommand
                       --mz-shift <Th>        Match at this coarse m/z offset instead
                                              of finding it
                       --no-anchor            Do not look for a coarse m/z offset
-                      --temperature-dir <d>  Directory of RFA2-/RFC2- temperature CSVs
+                      --temperature-dir <d>  Directory of RFA1-/RFA2-/RFC1-/RFC2-
+                                             temperature CSVs (ion trap MS2 only)
                       --output <path>        Report path (default mars_qc_summary.txt)
                       --html-report <path>   Where to write the figures (default
                                              mars_qc_report.html beside the summary).
@@ -125,17 +126,21 @@ public static class QcCommand
         // figures are actually going to be drawn.
         var sourceByFile = new Dictionary<string, ISpectrumSource>(StringComparer.OrdinalIgnoreCase);
         var temperatureByFile = new Dictionary<string, TemperatureSet>(StringComparer.OrdinalIgnoreCase);
-        bool anyRfa2 = false, anyRfc2 = false;
+        var temperatureFeatures = new HashSet<MarsFeature>();
 
-        foreach (string file in mzmlFiles)
+        foreach (string file in mzmlFiles) sourceByFile[file] = SpectrumSources.Open(file);
+
+        // As in calibrate: the temperature CSVs are the ion trap's sensors, so the analyzer is
+        // checked before any of them is read.
+        if (temperatureDirectory is not null
+            && !CalibrateCommand.TemperaturesDoNotApply(mzmlFiles, f => sourceByFile[f].Analyzer))
         {
-            sourceByFile[file] = SpectrumSources.Open(file);
-            if (temperatureDirectory is null) continue;
-
-            TemperatureSet temperatures = TemperatureCsvReader.Find(file, temperatureDirectory, Log.Info);
-            temperatureByFile[file] = temperatures;
-            anyRfa2 |= temperatures.Rfa2 is not null;
-            anyRfc2 |= temperatures.Rfc2 is not null;
+            foreach (string file in mzmlFiles)
+            {
+                TemperatureSet temperatures = TemperatureCsvReader.Find(file, temperatureDirectory, Log.Info);
+                temperatureByFile[file] = temperatures;
+                temperatureFeatures.UnionWith(temperatures.Features);
+            }
         }
 
         // Decided once the readers are open, from what the first of them says its MS2
@@ -156,7 +161,7 @@ public static class QcCommand
         {
             InjectionTimeUse injectionTime = CalibrateCommand.ReportInjectionTime(
                 CalibrateCommand.ProbeInjectionTime(sourceByFile[mzmlFiles[0]]));
-            collect = FragmentMatcher.CollectedFeatures(injectionTime, anyRfa2, anyRfc2);
+            collect = FragmentMatcher.CollectedFeatures(injectionTime, temperatureFeatures);
         }
 
         var combined = new MatchTable(collect, keepDetail: !noHtmlReport);
@@ -164,6 +169,7 @@ public static class QcCommand
 
         var shiftByFile = new Dictionary<string, double>(mzmlFiles.Count);
         var placementByFile = new Dictionary<string, WindowPlacement>(mzmlFiles.Count);
+        var rowsByFile = new List<int>(mzmlFiles.Count);
 
         foreach (string file in mzmlFiles)
         {
@@ -192,6 +198,7 @@ public static class QcCommand
                 matcher.MatchSpectrum(spectrum, temperatures, combined, shift);
 
             Log.Info($"  {combined.Count - rowsBefore:N0} fragment matches");
+            rowsByFile.Add(combined.Count - rowsBefore);
 
             WindowPlacement placement = CalibrateCommand.CheckPlacement(
                 combined, matchOptions, rowsBefore, shift, Path.GetFileName(file));
@@ -241,7 +248,7 @@ public static class QcCommand
         {
             QcHtmlReport.Write(
                 htmlReportPath,
-                BuildReportData(combined, collect),
+                BuildReportData(combined, collect, mzmlFiles, rowsByFile, temperatureByFile),
                 statistics: null,
                 matcher.Statistics,
                 mzmlFiles,
@@ -294,7 +301,9 @@ public static class QcCommand
     /// there is no corrected error and no importance; the report renders the measured error
     /// alone rather than pretending to a before-and-after.
     /// </summary>
-    private static QcHtmlReport.Data BuildReportData(MatchTable table, MarsFeature[] collected)
+    private static QcHtmlReport.Data BuildReportData(
+        MatchTable table, MarsFeature[] collected, IReadOnlyList<string> files,
+        IReadOnlyList<int> rowsByFile, IReadOnlyDictionary<string, TemperatureSet> temperatureByFile)
     {
         int rows = table.Count;
         var features = new List<(string Name, double[] Values)>(collected.Length);
@@ -312,6 +321,9 @@ public static class QcCommand
             Features = features,
             ImportanceNames = Array.Empty<string>(),
             Importance = Array.Empty<double>(),
+            RunNames = CalibrateCommand.RunNames(files),
+            RowsPerRun = rowsByFile,
+            Temperatures = CalibrateCommand.TemperatureTraces(files, temperatureByFile),
         };
     }
 

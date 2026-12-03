@@ -18,7 +18,7 @@ public static class TemperatureCsvReader
 {
     private static readonly Regex SourcePattern = new(@"(RF[AC]\d+)", RegexOptions.Compiled);
 
-    public static readonly string[] DefaultSources = { "RFA2", "RFC2" };
+    public static readonly string[] DefaultSources = MarsFeatures.TemperatureSources;
 
     public static TemperatureData? Load(string path, Action<string>? log = null)
     {
@@ -113,9 +113,7 @@ public static class TemperatureCsvReader
             ? Path.GetDirectoryName(Path.GetFullPath(mzmlPath)) ?? "."
             : temperatureDirectory;
 
-        TemperatureData? rfa2 = Load(Path.Combine(directory, $"RFA2-{baseName}.csv"), log);
-        TemperatureData? rfc2 = Load(Path.Combine(directory, $"RFC2-{baseName}.csv"), log);
-
-        return new TemperatureSet { Rfa2 = rfa2, Rfc2 = rfc2 };
+        TemperatureData? Trace(string source) => Load(Path.Combine(directory, $"{source}-{baseName}.csv"), log);
+        return new TemperatureSet { Rfa2 = Trace("RFA2"), Rfc2 = Trace("RFC2"), Rfa1 = Trace("RFA1"), Rfc1 = Trace("RFC1") };
     }
 }

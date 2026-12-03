@@ -51,8 +51,9 @@ public sealed class CalibrationTest : IDisposable
             double absoluteTime = random.NextDouble() * 3600.0;
             double intensity = 500.0 + (random.NextDouble() * 100000.0);
 
-            // The truth: error grows with m/z and drifts through the run.
-            double truth = (fragmentMz * 2.0e-5) + (absoluteTime * 5.0e-6) - 0.01;
+            // The truth: error grows with m/z and with peak intensity. Acquisition time is
+            // collected but carries no signal, and is never a feature.
+            double truth = (fragmentMz * 2.0e-5) + ((Math.Log10(intensity) - 2.7) * 0.008) - 0.01;
             double error = truth + ((random.NextDouble() - 0.5) * noise);
 
             table.Set(MarsFeature.PrecursorMz, 400.0 + (i % 20));
@@ -75,6 +76,7 @@ public sealed class CalibrationTest : IDisposable
     public void ModelRecoversAKnownSystematicError()
     {
         MatchTable table = BuildSyntheticMatches();
+
         var options = new CalibrationOptions { ImportanceSampleRows = 2000 };
 
         MzCalibrator calibrator = MzCalibrator.Fit(table, options, absoluteTimeOffset: 0);
@@ -92,13 +94,108 @@ public sealed class CalibrationTest : IDisposable
         Assert.True(Math.Abs(stats.After.Median) < 0.002,
             $"residuals should centre near zero, got {stats.After.Median:R}");
 
-        // fragment_mz and absolute_time carry the signal; the rest is noise.
+        // fragment_mz and log_intensity carry the signal; the rest is noise.
         double[] importance = stats.PermutationImportance;
         int fragmentSlot = calibrator.Features.SlotOf(MarsFeature.FragmentMz);
-        int timeSlot = calibrator.Features.SlotOf(MarsFeature.AbsoluteTime);
+        int intensitySlot = calibrator.Features.SlotOf(MarsFeature.LogIntensity);
         int precursorSlot = calibrator.Features.SlotOf(MarsFeature.PrecursorMz);
         Assert.True(importance[fragmentSlot] > importance[precursorSlot]);
-        Assert.True(importance[timeSlot] > importance[precursorSlot]);
+        Assert.True(importance[intensitySlot] > importance[precursorSlot]);
+    }
+
+    [Fact]
+    public void AcquisitionTimeIsNeverAFeature()
+    {
+        MzCalibrator calibrator = MzCalibrator.Fit(
+            BuildSyntheticMatches(3000), new CalibrationOptions { ImportanceSampleRows = 0 }, 0);
+
+        Assert.False(calibrator.Features.Contains(MarsFeature.AbsoluteTime));
+    }
+
+    /// <summary>
+    /// Runs that each carry their own offset, unrelated to anything physical a feature
+    /// records. The TIC differs slightly between runs and so tells them apart, the way
+    /// acquisition time used to, and the trees can learn the offset per run: under peptide folds that looks like a good model, because every run is in every
+    /// fold's training data. Holding out whole runs shows what it is worth on a new run.
+    /// </summary>
+    private static (MatchTable Table, int[] RunOfRow) BuildRunsWithOffsets(int runs = 4, int rowsPerRun = 3000)
+    {
+        MarsFeature[] collect =
+        {
+            MarsFeature.PrecursorMz, MarsFeature.FragmentMz, MarsFeature.LogTic,
+            MarsFeature.LogIntensity, MarsFeature.AbsoluteTime,
+        };
+
+        var table = new MatchTable(collect);
+        var runOfRow = new int[runs * rowsPerRun];
+        var random = new Random(5);
+        double[] offset = { 0.04, -0.03, 0.05, -0.05, 0.02, -0.01 };
+
+        for (int run = 0; run < runs; run++)
+        {
+            for (int k = 0; k < rowsPerRun; k++)
+            {
+                int i = (run * rowsPerRun) + k;
+                double fragmentMz = 200.0 + (random.NextDouble() * 1000.0);
+                table.Set(MarsFeature.PrecursorMz, 400.0 + (k % 20));
+                table.Set(MarsFeature.FragmentMz, fragmentMz);
+                table.Set(MarsFeature.LogTic, 6.0 + (run * 0.1));
+                table.Set(MarsFeature.LogIntensity, 4.0);
+                table.Set(MarsFeature.AbsoluteTime, (run * 3600.0) + (random.NextDouble() * 1800.0));
+                table.DeltaMz.Add(offset[run] + ((random.NextDouble() - 0.5) * 0.01));
+                table.ObservedIntensity.Add(1e4);
+                table.PeptideGroup.Add(i / 8);
+                table.CommitRow();
+                runOfRow[i] = run;
+            }
+        }
+
+        return (table, runOfRow);
+    }
+
+    [Fact]
+    public void CrossValidatingByFileHoldsOutWholeRuns()
+    {
+        (MatchTable table, int[] runOfRow) = BuildRunsWithOffsets();
+        var options = new CalibrationOptions { ImportanceSampleRows = 0, CvByRun = true };
+
+        CrossValidationReport report = MzCalibrator.Fit(table, options, 0, runOfRow: runOfRow).CrossValidation!;
+
+        Assert.Equal(4, report.Folds);
+        Assert.Equal(4, report.Groups);
+
+        // Each fold names the file it held out, so the report can label it.
+        Assert.True(report.ByRun);
+        Assert.Equal(new[] { 0, 1, 2, 3 }, report.RunOfFold);
+    }
+
+    [Fact]
+    public void FileFoldsExposeWhatPeptideFoldsHide()
+    {
+        (MatchTable table, int[] runOfRow) = BuildRunsWithOffsets();
+
+        CrossValidationReport byPeptide = MzCalibrator.Fit(
+            table, new CalibrationOptions { ImportanceSampleRows = 0 }, 0).CrossValidation!;
+        CrossValidationReport byFile = MzCalibrator.Fit(
+            table, new CalibrationOptions { ImportanceSampleRows = 0, CvByRun = true },
+            0, runOfRow: runOfRow).CrossValidation!;
+
+        // Peptide folds: the per-run offset is learned from the other peptides of the same
+        // run, and what is left is the injected noise. File folds: the held-out run's offset
+        // was never seen, so telling the runs apart buys nothing.
+        Assert.True(byPeptide.OutOfFold.Mad < 0.005, $"peptide folds MAD {byPeptide.OutOfFold.Mad:R}");
+        Assert.True(byFile.OutOfFold.Mad > 4 * byPeptide.OutOfFold.Mad,
+            $"file folds MAD {byFile.OutOfFold.Mad:R} vs peptide folds {byPeptide.OutOfFold.Mad:R}");
+    }
+
+    [Fact]
+    public void CrossValidatingByFileNeedsTwoFiles()
+    {
+        (MatchTable table, int[] runOfRow) = BuildRunsWithOffsets(runs: 1);
+        var options = new CalibrationOptions { ImportanceSampleRows = 0, CvByRun = true };
+
+        var error = Assert.Throws<InvalidOperationException>(() => MzCalibrator.Fit(table, options, 0, runOfRow: runOfRow));
+        Assert.Contains("two input files", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

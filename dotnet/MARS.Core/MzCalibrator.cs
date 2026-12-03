@@ -73,6 +73,23 @@ public sealed class CalibrationOptions
     /// </remarks>
     public int CvFolds { get; set; } = 5;
 
+    /// <summary>
+    /// Cross-validate by input file instead of by peptide: one fold per file, each scored by
+    /// a model trained on the other files. Overrides <see cref="CvFolds"/>.
+    /// </summary>
+    /// <remarks>
+    /// Peptide folds answer whether the model generalizes to a peptide it has not seen, in
+    /// runs it has. Run folds answer the question <c>mars apply</c> actually faces: a run it
+    /// has not seen at all. A per-run offset the trees can key on, through any feature that
+    /// tells the runs apart, scores well under peptide folds and is exposed by run folds.
+    /// Needs at least two input files.
+    /// </remarks>
+    public bool CvByRun { get; set; }
+
+    /// <summary>Leave the temperature features out. Set for the fallback model only.</summary>
+    internal bool ExcludeTemperatures { get; set; }
+
+    internal CalibrationOptions Clone() => (CalibrationOptions)MemberwiseClone();
 
     /// <summary>
     /// Weight training rows by observed peak intensity, normalized to mean 1. More intense
@@ -195,6 +212,36 @@ public sealed class MzCalibrator
     public CrossValidationReport? CrossValidation { get; }
 
     /// <summary>
+    /// The same correction fitted without the temperature features, or null when the model
+    /// uses none. Applied to a run whose temperature logs are missing.
+    /// </summary>
+    /// <remarks>
+    /// A missing temperature cannot be filled in sensibly. The boosting implementation maps
+    /// a non-finite feature to 0.0, a temperature no training spectrum had, so the trees
+    /// would send every peak down the branch for the coldest spectra they saw. A guess such
+    /// as the training median is in range but still a guess, and the trees would apply the
+    /// correction for that one temperature with full confidence. A model fitted to the same
+    /// rows without the feature is what the data says when the temperature is unknown: it
+    /// averages over the temperatures it was trained across.
+    /// </remarks>
+    public MzCalibrator? Fallback { get; internal set; }
+
+    /// <summary>
+    /// The calibrator to use for a run with these temperature logs: this one if it has every
+    /// trace it needs, otherwise the fallback (or this one, if there is no fallback).
+    /// </summary>
+    public MzCalibrator For(TemperatureSet? temperatures)
+    {
+        if (Fallback is null) return this;
+        foreach (MarsFeature feature in MarsFeatures.TemperatureFeatures)
+        {
+            if (Features.Contains(feature) && temperatures?.Get(feature) is null) return Fallback;
+        }
+
+        return this;
+    }
+
+    /// <summary>
     /// Seconds subtracted from every raw acquisition timestamp to produce the
     /// <see cref="MarsFeature.AbsoluteTime"/> the model was trained on: the earliest
     /// acquisition start across the training files.
@@ -266,16 +313,50 @@ public sealed class MzCalibrator
     /// table's <see cref="MarsFeature.AbsoluteTime"/> column.
     /// </param>
     /// <param name="log">Optional progress sink.</param>
+    /// <param name="runOfRow">
+    /// Input file index of each table row. Needed only for <see cref="CalibrationOptions.CvByRun"/>.
+    /// </param>
     public static MzCalibrator Fit(
         MatchTable table,
         CalibrationOptions options,
         double absoluteTimeOffset,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        int[]? runOfRow = null)
+    {
+        MzCalibrator calibrator = FitOne(table, options, absoluteTimeOffset, log, runOfRow);
+        if (options.ExcludeTemperatures) return calibrator;
+
+        bool usesTemperature = false;
+        foreach (MarsFeature feature in MarsFeatures.TemperatureFeatures)
+        {
+            usesTemperature |= calibrator.Features.Contains(feature);
+        }
+
+        if (!usesTemperature) return calibrator;
+
+        // One more fit, on every row and without folds: the fallback is applied, not scored.
+        log?.Invoke("Fitting the fallback model without the temperature features, for runs whose logs are missing");
+        CalibrationOptions fallbackOptions = options.Clone();
+        fallbackOptions.ExcludeTemperatures = true;
+        fallbackOptions.CvFolds = 0;
+        fallbackOptions.CvByRun = false;
+        fallbackOptions.ValidationSplit = 0;
+        fallbackOptions.ImportanceSampleRows = 0;
+        calibrator.Fallback = FitOne(table, fallbackOptions, absoluteTimeOffset, null, null);
+        return calibrator;
+    }
+
+    private static MzCalibrator FitOne(
+        MatchTable table,
+        CalibrationOptions options,
+        double absoluteTimeOffset,
+        Action<string>? log,
+        int[]? runOfRow)
     {
         if (table.Count == 0)
             throw new InvalidOperationException("No fragment matches: nothing to train on.");
 
-        FeatureSet features = SelectFeatures(table, log);
+        FeatureSet features = SelectFeatures(table, options, log);
         int[] rows = SelectRows(table, features, options, log);
         if (rows.Length == 0)
             throw new InvalidOperationException("Every candidate training row had a missing feature value.");
@@ -367,11 +448,44 @@ public sealed class MzCalibrator
                 : options.MaxDegreeOfParallelism,
         };
 
+        if (options.CvByRun)
+        {
+            if (runOfRow is null || runOfRow.Length != table.Count)
+            {
+                throw new InvalidOperationException(
+                    "Cross-validating by file needs the input file of every matched row.");
+            }
+
+            var runOfTrainingRow = new int[rows.Length];
+            var runs = new HashSet<int>();
+            for (int i = 0; i < rows.Length; i++)
+            {
+                runOfTrainingRow[i] = runOfRow[rows[i]];
+                runs.Add(runOfTrainingRow[i]);
+            }
+
+            if (runs.Count < 2)
+            {
+                throw new InvalidOperationException(
+                    "Cross-validating by file needs matches from at least two input files.");
+            }
+
+            // Folds are assigned to groups in ascending order, one group per fold here, so
+            // fold k held out the k-th input file that has training rows.
+            int[] runOfFold = new int[runs.Count];
+            runs.CopyTo(runOfFold);
+            Array.Sort(runOfFold);
+
+            return FitCrossValidated(
+                features, x, y, weights, runOfTrainingRow, runs.Count, "files", ppmScale,
+                gbtParams, options, absoluteTimeOffset, table.Count, log, runOfFold);
+        }
+
         if (options.CvFolds >= 2)
         {
             return FitCrossValidated(
-                features, x, y, weights, groupOfRow, ppmScale, gbtParams, options,
-                absoluteTimeOffset, table.Count, log);
+                features, x, y, weights, groupOfRow, options.CvFolds, "peptides", ppmScale,
+                gbtParams, options, absoluteTimeOffset, table.Count, log);
         }
 
         (int[] trainIndex, int[] validationIndex) =
@@ -418,33 +532,34 @@ public sealed class MzCalibrator
     /// </remarks>
     private static MzCalibrator FitCrossValidated(
         FeatureSet features, double[][] x, double[] y, double[]? weights, int[] groupOfRow,
-        double[]? ppmScale, GbtParams gbtParams, CalibrationOptions options,
-        double absoluteTimeOffset, int matchedRows, Action<string>? log)
+        int folds, string groupNoun, double[]? ppmScale, GbtParams gbtParams,
+        CalibrationOptions options, double absoluteTimeOffset, int matchedRows, Action<string>? log,
+        int[]? runOfFold = null)
     {
-        (int[] foldOfRow, int groupCount) = PeptideFolds.AssignFolds(groupOfRow, options.CvFolds);
+        (int[] foldOfRow, int groupCount) = PeptideFolds.AssignFolds(groupOfRow, folds);
 
-        if (groupCount < options.CvFolds)
+        if (groupCount < folds)
         {
             throw new InvalidOperationException(
-                $"Only {groupCount} distinct peptides matched, which cannot be split into " +
-                $"{options.CvFolds} folds. Lower --cv-folds, or pass --cv-folds 0 to train a " +
+                $"Only {groupCount} distinct {groupNoun} matched, which cannot be split into " +
+                $"{folds} folds. Lower --cv-folds, or pass --cv-folds 0 to train a " +
                 "single model.");
         }
 
         log?.Invoke(
-            $"Cross-validating: {options.CvFolds} folds over {groupCount:N0} peptides, " +
+            $"Cross-validating: {folds} folds over {groupCount:N0} {groupNoun}, " +
             $"{x.Length:N0} rows, {features.Count} features");
 
-        var models = new GradientBoostedTrees[options.CvFolds];
-        var perFold = new FoldMetrics[options.CvFolds];
+        var models = new GradientBoostedTrees[folds];
+        var perFold = new FoldMetrics[folds];
         FoldMetrics[]? perFoldPpm = null;
         var outOfFold = new double[x.Length];
         int affectedTotal = 0;
 
-        for (int fold = 0; fold < options.CvFolds; fold++)
+        for (int fold = 0; fold < folds; fold++)
         {
             var trainRows = new List<int>(x.Length);
-            var heldOutRows = new List<int>((x.Length / options.CvFolds) + 1);
+            var heldOutRows = new List<int>((x.Length / folds) + 1);
             for (int i = 0; i < foldOfRow.Length; i++)
             {
                 if (foldOfRow[i] == fold) heldOutRows.Add(i);
@@ -478,11 +593,11 @@ public sealed class MzCalibrator
             {
                 var heldOutScale = new double[heldOutIndex.Length];
                 for (int i = 0; i < heldOutIndex.Length; i++) heldOutScale[i] = ppmScale[heldOutIndex[i]];
-                (perFoldPpm ??= new FoldMetrics[options.CvFolds])[fold] =
+                (perFoldPpm ??= new FoldMetrics[folds])[fold] =
                     PeptideFolds.MeasurePpm(heldOutObserved, heldOutPredicted, heldOutScale);
             }
             log?.Invoke(
-                $"  fold {fold + 1}/{options.CvFolds}: trained on {trainIndex.Length:N0}, " +
+                $"  fold {fold + 1}/{folds}: trained on {trainIndex.Length:N0}, " +
                 $"scored {heldOutIndex.Length:N0}, MAD {perFold[fold].Mad:F4} Th " +
                 $"({perFold[fold].MadReduction:F1}% reduction), r {perFold[fold].PearsonR:F4}");
         }
@@ -501,7 +616,7 @@ public sealed class MzCalibrator
         {
             log?.Invoke(
                 $"  folds {DescribeRobust(options.Robust)} " +
-                $"{affectedTotal / options.CvFolds:N0} unexplainable rows each, on average");
+                $"{affectedTotal / folds:N0} unexplainable rows each, on average");
         }
 
         log?.Invoke($"  fitting the correction model on all {x.Length:N0} rows");
@@ -521,9 +636,10 @@ public sealed class MzCalibrator
 
         var report = new CrossValidationReport
         {
-            Folds = options.CvFolds,
+            Folds = folds,
             Groups = groupCount,
             PerFold = perFold,
+            RunOfFold = runOfFold,
             OutOfFold = PeptideFolds.Measure(y, outOfFold),
             InSample = PeptideFolds.Measure(y, inSample),
             PerFoldPpm = perFoldPpm,
@@ -636,10 +752,11 @@ public sealed class MzCalibrator
 
     /// <summary>
     /// Applies Python's feature-availability rules: the four always-on features, then each
-    /// optional feature that has at least one row carrying a value. The injection-time group
+    /// optional feature that has at least one row carrying a value. The one departure is
+    /// acquisition time, which Python always used and this never does. The injection-time group
     /// stands or falls together because none of it is defined without an injection time.
     /// </summary>
-    private static FeatureSet SelectFeatures(MatchTable table, Action<string>? log)
+    private static FeatureSet SelectFeatures(MatchTable table, CalibrationOptions options, Action<string>? log)
     {
         var active = new List<MarsFeature>(MarsFeatures.Count);
         foreach (MarsFeature feature in new[]
@@ -651,7 +768,13 @@ public sealed class MzCalibrator
             else log?.Invoke($"Required feature '{MarsFeatures.NameOf(feature)}' was not collected");
         }
 
-        if (table.AnyFinite(MarsFeature.AbsoluteTime)) active.Add(MarsFeature.AbsoluteTime);
+        // Acquisition time is collected, so the offset of an older model that used it can
+        // still be applied, but it is never a feature of a new one. A frozen model applied to
+        // a run acquired later has never seen that run's time: the trees put it past the last
+        // split and apply whatever correction the latest training run needed. With several
+        // runs it becomes a run identifier, so the model learns an offset per run - fitting
+        // the training cohort and transferring nothing. Leave-one-file-out on six Stellar runs
+        // gave the same error with and without it.
 
         // The injection time is a feature only where it moves. On an instrument that
         // accumulates for a fixed period it never does, and then it is a constant a tree
@@ -686,8 +809,10 @@ public sealed class MzCalibrator
         foreach (MarsFeature f in MarsFeatures.NeighborFeatures) AddIfPresent(table, active, f);
         foreach (MarsFeature f in MarsFeatures.RatioFeatures) AddIfPresent(table, active, f);
 
-        AddIfPresent(table, active, MarsFeature.Rfa2Temp);
-        AddIfPresent(table, active, MarsFeature.Rfc2Temp);
+        if (!options.ExcludeTemperatures)
+        {
+            foreach (MarsFeature f in MarsFeatures.TemperatureFeatures) AddIfPresent(table, active, f);
+        }
 
         var set = new FeatureSet(active);
         log?.Invoke($"Using {set.Count} features: {string.Join(", ", set.Names())}");
