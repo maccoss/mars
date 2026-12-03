@@ -22,5 +22,9 @@
 # kept, since dropping them once turned one suppressed false positive into a hundred real
 # errors. Keep this list in step with pwiz's root Directory.Build.props.
 #
+# This reaches pwiz's projects only. Directory.Build.props fences WarningsNotAsErrors for
+# MARS's own projects and sets the list without the advisories, so a vulnerable package that
+# reaches the MARS binary still fails the build.
+#
 # Semicolons are escaped: MSBuild would otherwise read them as a property separator.
 -p:WarningsNotAsErrors=CS1591%3BCA1859%3BIL3000%3BNU1901%3BNU1902%3BNU1903%3BNU1904

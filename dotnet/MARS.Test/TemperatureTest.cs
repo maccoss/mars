@@ -293,7 +293,29 @@ public sealed class TemperatureTest : IDisposable
         using var source = new LoggedSource(
             Path.Combine(_directory, "run.raw"), () => throw new InvalidDataException("corrupt"));
 
-        Assert.Null(MARS.Cli.CalibrateCommand.TemperaturesFor(source, null));
+        // A set holding no sensors, not null: the run was read, its log just gave nothing.
+        Assert.True(MARS.Cli.CalibrateCommand.TemperaturesFor(source, null)!.IsEmpty);
+    }
+
+    /// <summary>
+    /// --temperature-dir is for mzML only. A .raw whose log holds no sensor, or cannot be read,
+    /// must not pick up a CSV that happens to share its name: that would select the full model
+    /// on readings that are not the run's own, where the fallback is the right answer.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARawNeverFallsBackToTheCsvDirectory(bool unreadable)
+    {
+        WriteTrace("RFA1", "run", 10.0, 0.0);
+        using var source = new LoggedSource(
+            Path.Combine(_directory, "run.raw"),
+            () => unreadable ? throw new InvalidDataException("corrupt") : new TemperatureSet());
+
+        TemperatureSet? set = MARS.Cli.CalibrateCommand.TemperaturesFor(source, _directory);
+
+        Assert.NotNull(set);
+        Assert.True(set!.IsEmpty);
     }
 
     [Fact]

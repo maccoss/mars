@@ -585,29 +585,39 @@ public static class CalibrateCommand
     }
 
     /// <summary>
-    /// A run's RF generator temperatures: from the file's own status log when it carries one,
-    /// otherwise from the CSVs in <paramref name="temperatureDirectory"/>, otherwise none.
+    /// A run's RF generator temperatures: a vendor file's from its own status log, an mzML's
+    /// from the CSVs in <paramref name="temperatureDirectory"/>.
     /// </summary>
     /// <remarks>
     /// <para>
     /// A Thermo <c>.raw</c> records the sensors in its status log, so it needs no exported
-    /// CSVs and its log wins over any that are present: the log is the instrument's own record
-    /// of the run, and a CSV beside it can only be a copy of it or a mismatch.
+    /// CSVs and is never matched to one, even when its log lacks a sensor or cannot be read.
+    /// The log is the instrument's own record of the run; a CSV beside it can only be a copy
+    /// of it or a mismatch, and taking a stale one would choose the full model on readings
+    /// that do not belong to the run, where the fallback is the honest answer.
     /// </para>
     /// <para>
-    /// An mzML carries no status log, so for one the directory is the only source. Returns
-    /// null when there is no source at all, so a caller can tell "nothing was read" from "a
-    /// log was read and held none of the sensors", which is an empty set.
+    /// A vendor file therefore always gets a set, empty when its log held none of the sensors.
+    /// An mzML carries no status log, so the directory is its only source, and it gets null
+    /// when there is no directory: a caller can tell "nothing could be read" from "a log was
+    /// read and held none of the sensors".
     /// </para>
     /// <para>
-    /// A status log that cannot be read is warned about and treated as absent rather than
-    /// failing the run: the temperatures are optional features, and the fallback model exists
-    /// for exactly a run without them.
+    /// A status log that cannot be read is warned about and treated as holding no sensors
+    /// rather than failing the run: the temperatures are optional features, and the fallback
+    /// model exists for exactly a run without them.
     /// </para>
     /// </remarks>
     internal static TemperatureSet? TemperaturesFor(ISpectrumSource source, string? temperatureDirectory)
     {
         string name = Path.GetFileName(source.Path);
+        if (SpectrumSources.IsNative(source.Path))
+        {
+            return temperatureDirectory is null
+                ? null
+                : TemperatureCsvReader.Find(source.Path, temperatureDirectory, Log.Info);
+        }
+
         TemperatureSet? fromFile;
         try
         {
@@ -619,17 +629,13 @@ public static class CalibrateCommand
             fromFile = null;
         }
 
-        if (fromFile is { IsEmpty: false })
-        {
-            Log.Info($"Read {DescribeTemperatures(fromFile)} from the status log of {name}");
-            if (temperatureDirectory is not null)
-                Log.Debug($"  --temperature-dir is not used for {name}: it carries its own status log");
-            return fromFile;
-        }
+        if (temperatureDirectory is not null)
+            Log.Debug($"  --temperature-dir is not used for {name}: it is read for mzML input only");
 
-        if (temperatureDirectory is null) return fromFile;
+        if (fromFile is null or { IsEmpty: true }) return new TemperatureSet();
 
-        return TemperatureCsvReader.Find(source.Path, temperatureDirectory, Log.Info);
+        Log.Info($"Read {DescribeTemperatures(fromFile)} from the status log of {name}");
+        return fromFile;
     }
 
     /// <summary>"RFA1, RFA2 temperatures (767 readings)", for the log.</summary>

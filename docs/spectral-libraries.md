@@ -235,10 +235,10 @@ traces have to be exported from Xcalibur as chromatogram CSVs and passed in a di
 mars calibrate ... --temperature-dir temperature_csvs/
 ```
 
-Files are matched by name: `RFA1-`, `RFA2-`, `RFC1-` and `RFC2-{mzml base name}.csv`. For a
-`.raw` the status log wins over any CSV. Lookups are nearest-neighbor in retention time. A sensor
-is used only when every input file has its log; a model that uses any carries a fallback for runs
-without them (see `mars apply` in [cli-reference.md](cli-reference.md)).
+Files are matched by name: `RFA1-`, `RFA2-`, `RFC1-` and `RFC2-{mzml base name}.csv`. A
+`.raw` is never matched to a CSV: its temperatures come from its status log or not at all.
+Lookups are nearest-neighbor in retention time. A sensor is used only when every input file
+has its log; a model that uses any carries a fallback for runs without them (see `mars apply` in [cli-reference.md](cli-reference.md)).
 
 They contributed little on the reference cohort (importance below 0.01 each), so this is
 worth having when the logs exist and not worth chasing when they do not.

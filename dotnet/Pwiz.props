@@ -34,6 +34,15 @@
     <PwizSciexAvailable Condition="'$(OS)' == 'Windows_NT' and Exists('$(PwizSciexProject)')">true</PwizSciexAvailable>
     <PwizAvailable Condition="Exists('$(PwizMsDataProject)')">true</PwizAvailable>
     <PwizAvailable Condition="'$(PwizAvailable)' == ''">false</PwizAvailable>
+
+    <!--
+      Whether the Thermo SDK itself is compiled in, not only pwiz's Thermo reader. Without
+      -p:IAgreeToVendorLicenses=true pwiz does not extract the vendor archive and builds its
+      reader without the SDK types, so anything of MARS's that names them - the status log
+      reader - has to drop out too, or the build fails. Keyed on the flag rather than on the
+      extracted DLL because a clean build extracts it only after this file is evaluated.
+    -->
+    <PwizThermoSdkAvailable Condition="'$(PwizAvailable)' == 'true' and Exists('$(PwizThermoProject)') and '$(IAgreeToVendorLicenses)' == 'true'">true</PwizThermoSdkAvailable>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(PwizAvailable)' == 'true'">

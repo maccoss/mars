@@ -351,7 +351,7 @@ mars qc --mzml-dir runs/ --library lib.blib --by-file
 | `--prism-report <path>` | Skyline PRISM report, `.csv` or `.parquet`. `--prism-csv` is an accepted alias |
 | `--library <path>` | `.blib`, DIA-NN library parquet (whatever `--out-lib` named it, e.g. `lib.parquet` or `report-lib.parquet`), or a Skyline PRISM report |
 | `--diann-report <path>` | DIA-NN `report.parquet`, for per-run RT windows |
-| `--temperature-dir <dir>` | For mzML input only: directory of `RFA1-`/`RFA2-`/`RFC1-`/`RFC2-` temperature CSVs. A Thermo `.raw` needs none - its RF temperatures are read from its own status log, and win over any CSV. Used only for ion trap MS2; ignored with a warning when any file's MS2 is Orbitrap or Astral |
+| `--temperature-dir <dir>` | For mzML input only: directory of `RFA1-`/`RFA2-`/`RFC1-`/`RFC2-` temperature CSVs. A Thermo `.raw` needs none - its RF temperatures are read from its own status log, and it is never matched to a CSV. Used only for ion trap MS2; ignored with a warning when any file's MS2 is Orbitrap or Astral |
 | `--resolution <mode>` | `unit`, `hram` or `auto` (default `auto`) |
 | `--tolerance <Th>` | Fragment tolerance in Th (default 0.3, or from `--resolution`) |
 | `--tolerance-ppm <ppm>` | Fragment tolerance in ppm; overrides `--tolerance` |
@@ -396,7 +396,7 @@ mars calibrate --mzml-dir runs/ --prism-report report.csv --output-dir corrected
 | `--prism-report <path>` | Skyline PRISM report, `.csv` or `.parquet` (theoretical `Product Mz`). Recommended. `--prism-csv` is an accepted alias |
 | `--library <path>` | `.blib`, DIA-NN library parquet (whatever `--out-lib` named it, e.g. `lib.parquet` or `report-lib.parquet`), or a Skyline PRISM report |
 | `--diann-report <path>` | DIA-NN `report.parquet`, for per-run RT windows |
-| `--temperature-dir <dir>` | For mzML input only: directory of `RFA1-`/`RFA2-`/`RFC1-`/`RFC2-` temperature CSVs. A Thermo `.raw` needs none - its RF temperatures are read from its own status log, and win over any CSV. Used only for ion trap MS2; ignored with a warning when any file's MS2 is Orbitrap or Astral |
+| `--temperature-dir <dir>` | For mzML input only: directory of `RFA1-`/`RFA2-`/`RFC1-`/`RFC2-` temperature CSVs. A Thermo `.raw` needs none - its RF temperatures are read from its own status log, and it is never matched to a CSV. Used only for ion trap MS2; ignored with a warning when any file's MS2 is Orbitrap or Astral |
 
 Files can also be passed as bare arguments. All the input files are matched and trained on
 together, which is the point: one model over the whole cohort sees more of the error

@@ -53,6 +53,10 @@
     <NuGetAuditMode>all</NuGetAuditMode>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(PwizThermoSdkAvailable)' == 'true'">
+    <DefineConstants>$(DefineConstants);MARS_THERMO_SDK</DefineConstants>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(PwizSciexAvailable)' == 'true'">
     <DefineConstants>$(DefineConstants);MARS_SCIEX</DefineConstants>
   </PropertyGroup>
@@ -62,6 +66,11 @@
     <Compile Remove="PwizWriteBackend.cs" />
     <Compile Remove="PwizSpectrumSource.cs" />
     <Compile Remove="VendorReaders.cs" />
+  </ItemGroup>
+
+  <!-- Names the Thermo SDK's types, which exist only when the vendor licences were accepted;
+       see PwizThermoSdkAvailable in Pwiz.props. -->
+  <ItemGroup Condition="'$(PwizThermoSdkAvailable)' != 'true'">
     <Compile Remove="ThermoStatusLog.cs" />
   </ItemGroup>
 
@@ -97,9 +106,10 @@
       interface types at compile time. A project reference does not pass on the plain
       assembly references of the project it points at, so this names the one it needs. Not
       copied: Thermo.csproj already puts it in the output. Thermo.csproj extracts it from the
-      vendor archive before this project resolves its references.
+      vendor archive before this project resolves its references - and only when the vendor
+      licences were accepted, which is what the condition checks.
     -->
-    <Reference Include="ThermoFisher.CommonCore.Data" Condition="Exists('$(PwizThermoProject)')">
+    <Reference Include="ThermoFisher.CommonCore.Data" Condition="'$(PwizThermoSdkAvailable)' == 'true'">
       <HintPath>$(PwizDir)\vendor-assemblies\Thermo\ThermoFisher.CommonCore.Data.dll</HintPath>
       <Private>false</Private>
     </Reference>

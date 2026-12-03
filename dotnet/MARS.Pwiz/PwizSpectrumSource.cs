@@ -125,12 +125,17 @@ internal sealed class PwizSpectrumSource : ISpectrumSource
 
     /// <summary>
     /// The RF generator temperatures from a Thermo run's status log. Other vendors' files are
-    /// not read for them: the sensors are the Thermo linear ion trap's.
+    /// not read for them: the sensors are the Thermo linear ion trap's. A build without the
+    /// Thermo SDK cannot open a .raw in the first place, so it has nothing to read either.
     /// </summary>
     public TemperatureSet? ReadTemperatures() =>
+#if MARS_THERMO_SDK
         string.Equals(System.IO.Path.GetExtension(Path), ".raw", StringComparison.OrdinalIgnoreCase)
             ? ThermoStatusLog.Read(Path)
             : null;
+#else
+        null;
+#endif
 
     public void Dispose()
     {

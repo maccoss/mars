@@ -43,8 +43,9 @@ One-sentence summary of the release, written when there is something to summaris
   passed with `--temperature-dir`. They are the instrument's status log, which a Thermo `.raw`
   carries, so MARS now reads `RFA1`, `RFA2`, `RFC1` and `RFC2` from it whenever the input is a
   `.raw` - about 770 readings over a 24 minute Stellar run - with no option to pass. For a
-  `.raw` the status log wins over any CSV. `--temperature-dir` remains for mzML input, which
-  does not carry the status log.
+  `.raw` the status log is the only source: a sensor its log lacks, or a log that cannot be
+  read, leaves the run to the model's fallback rather than to a CSV that happens to share its
+  name. `--temperature-dir` remains for mzML input, which does not carry the status log.
 
   This changes written output: `calibrate` and `qc` on Stellar `.raw` input now use the
   temperature features where before they used them only when `--temperature-dir` was passed,

@@ -86,7 +86,9 @@ Four things that are not obvious:
     nested `dotnet run` (MSB4216, MSB4027) with nothing in MARS changed.
 *   `dotnet/Directory.Build.rsp` carries a `WarningsNotAsErrors` that a single-file publish
     needs. It repeats pwiz's own list because a global property replaces rather than extends
-    what a project sets; keep it in step with pwiz's root `Directory.Build.props`.
+    what a project sets; keep it in step with pwiz's root `Directory.Build.props`. That list
+    keeps NuGet advisories soft, so `dotnet/Directory.Build.props` fences `WarningsNotAsErrors`
+    with `TreatAsLocalProperty` and sets MARS's own list without them.
 *   pwiz pins NuGet packages MARS cannot change, so an advisory against one fails pwiz's
     restore. The vendor workflows pass `-p:TreatWarningsAsErrors=false` (and, where they
     also pass `-warnaserror`, `-warnnotaserror:NU1903`) to stop pwiz's promotion, and
