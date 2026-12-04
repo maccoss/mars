@@ -221,7 +221,7 @@ public sealed class QcHtmlReportTest
             // variance the folds exist to measure.
             Assert.Contains("Cross-validation", html, StringComparison.Ordinal);
             Assert.Contains("+/-", html, StringComparison.Ordinal);
-            Assert.Contains("Median absolute residual per fold", html, StringComparison.Ordinal);
+            Assert.Contains("Median absolute deviation of the residual per fold", html, StringComparison.Ordinal);
             Assert.Contains("Pearson correlation per fold", html, StringComparison.Ordinal);
             // The gap between what the correction achieves on the data it was fitted to and
             // what it would achieve elsewhere. Named "gap" rather than "optimism" because
@@ -230,6 +230,117 @@ public sealed class QcHtmlReportTest
 
             // Histogram, the heatmap pair, importance, two fold-spread figures, one per feature.
             Assert.Equal(withCv.Features.Count + 5, Regex.Matches(html, "<svg ").Count);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void TheMassErrorBoxReportsRmsBeforeAndAfter()
+    {
+        var data = BuildData();
+        string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".html");
+        try
+        {
+            var statistics = new MARS.Core.TrainingStatistics
+            {
+                Before = MARS.Core.MarsStatistics.Summarize(data.ErrorBefore),
+                After = MARS.Core.MarsStatistics.Summarize(data.ErrorAfter),
+            };
+
+            QcHtmlReport.Write(
+                path, data, statistics,
+                new MARS.Core.MatchStatistics { SpectraSeen = 10, FragmentsMatched = 400 },
+                new[] { "run.mzML" }, "0.3 Th", "26.1.0");
+
+            string html = File.ReadAllText(path);
+
+            // RMS is about zero, standard deviation about the mean, so the two differ whenever
+            // there is an offset. The box carries both, each with its own figures.
+            string expected =
+                "<tr><td>RMS</td><td class=\"num\">" +
+                statistics.Before.Rms.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture) +
+                "</td><td class=\"num\">" +
+                statistics.After.Rms.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture) +
+                "</td></tr>";
+            Assert.Contains(expected, html, StringComparison.Ordinal);
+
+            // The verdict and the box print one figure, so they give it one name.
+            Assert.Contains("reduction</strong> in median absolute deviation", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("median absolute error", html, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// A cross-validated model is fitted on every row and predicts each once out of fold, and
+    /// its validation figure is a median absolute deviation. The Model box has to say so
+    /// rather than describe a train/validation split that never happened.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheModelBoxNamesWhatEachFigureIs(bool crossValidated)
+    {
+        var data = BuildData();
+        string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".html");
+        try
+        {
+            FoldMetrics Fold(double mad) => new()
+            {
+                Rows = 400, Mad = mad, Rms = mad * 2, StdDev = mad * 2,
+                Median = 0, PearsonR = 0.7, MadBefore = 0.08,
+            };
+
+            var report = new QcHtmlReport.Data
+            {
+                ErrorBefore = data.ErrorBefore,
+                ErrorAfter = data.ErrorAfter,
+                RetentionTime = data.RetentionTime,
+                FragmentMz = data.FragmentMz,
+                Features = data.Features,
+                ImportanceNames = data.ImportanceNames,
+                Importance = data.Importance,
+                CrossValidation = crossValidated
+                    ? new CrossValidationReport
+                    {
+                        Folds = 3,
+                        Groups = 60,
+                        PerFold = new[] { Fold(0.044), Fold(0.045), Fold(0.046) },
+                        OutOfFold = Fold(0.045),
+                        InSample = Fold(0.043),
+                    }
+                    : null,
+            };
+
+            var statistics = new MARS.Core.TrainingStatistics
+            {
+                RowsTrain = crossValidated ? 400 : 300,
+                RowsValidation = crossValidated ? 400 : 100,
+                TrainMae = 0.05,
+                ValidationMae = 0.045,
+                Before = MARS.Core.MarsStatistics.Summarize(data.ErrorBefore),
+                After = MARS.Core.MarsStatistics.Summarize(data.ErrorAfter),
+            };
+
+            QcHtmlReport.Write(
+                path, report, statistics,
+                new MARS.Core.MatchStatistics { SpectraSeen = 10, FragmentsMatched = 400 },
+                new[] { "run.mzML" }, "0.3 Th", "26.1.0");
+
+            string html = File.ReadAllText(path);
+
+            string[] splitLabels = { "Training rows", "Held out", "Train MAE", "Validation MAE" };
+            string[] cvLabels = { "Fitted on", "Out-of-fold rows", "On this data MAE", "Out-of-fold MAD" };
+            foreach (string label in crossValidated ? cvLabels : splitLabels)
+                Assert.Contains("<tr><td>" + label + "</td>", html, StringComparison.Ordinal);
+            foreach (string label in crossValidated ? splitLabels : cvLabels)
+                Assert.DoesNotContain("<tr><td>" + label + "</td>", html, StringComparison.Ordinal);
         }
         finally
         {
@@ -266,7 +377,11 @@ public sealed class QcHtmlReportTest
             string html = File.ReadAllText(path);
 
             Assert.Contains("Pre-calibration", html, StringComparison.Ordinal);
-            Assert.Contains("median absolute error", html, StringComparison.Ordinal);
+            // The figure is a deviation about the median, the same one the mass error box
+            // prints, so the verdict has to call it by the same name.
+            Assert.Contains("median absolute deviation across", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("median absolute error", html, StringComparison.Ordinal);
+            Assert.Contains("<tr><td>RMS</td>", html, StringComparison.Ordinal);
 
             // Nothing may imply a correction that was never computed. An "after" panel or an
             // importance chart here would be reporting a model that does not exist.

@@ -89,12 +89,12 @@ the thresholds come from.
 
 At the top, before any figure. After `calibrate`:
 
-> **46.2% reduction** in median absolute error, 0.0802 → 0.0432 Th. The correction removed
+> **46.2% reduction** in median absolute deviation, 0.0802 → 0.0432 Th. The correction removed
 > a substantial part of the mass error.
 
 After `qc`, where there is no model to report on:
 
-> **0.0802 Th** median absolute error across 146,515 matched fragments, with a median of
+> **0.0802 Th** median absolute deviation across 146,515 matched fragments, with a median of
 > -0.0042 Th. The median is close to zero, so there is no large constant offset. Whether the
 > spread is systematic enough to remove is what fitting a model would show.
 
@@ -207,9 +207,9 @@ standard deviation either side of the fold mean:
 - **One fold well away from the rest** - usually a peptide population that behaves
   differently: a different charge state, a different elution region, a contaminant set.
 
-Two metrics are plotted: median absolute residual, which is the accuracy, and Pearson r,
-which is how much of the error's structure the model tracks. They can disagree, and it is
-informative when they do - a fold with a good MAD but a poor r is one where there was little
+Two metrics are plotted: median absolute deviation of the residual, which is the accuracy,
+and Pearson r, which is how much of the error's structure the model tracks. They can
+disagree, and it is informative when they do - a fold with a good MAD but a poor r is one where there was little
 error to find rather than one the model handled well.
 
 Then read the **gap**: the difference between what the correction leaves on the data it was
@@ -349,7 +349,8 @@ on either.
   that section reads healthy too. See
   [the algorithm doc](algorithm.md#anchoring-the-window-on-the-monoisotopic-peak).
 - **Whether the file is well-formed.** That is `mars verify`.
-- **Whether the correction generalizes.** The validation MAE in the summary is the only
-  guard, and it is computed on rows from the same cohort.
+- **Whether the correction generalizes.** The held-out figure in the Model box - the
+  out-of-fold MAD under cross-validation, the validation MAE otherwise - is the only guard,
+  and it is computed on rows from the same cohort.
 - **How much of the error is removable**, in a `qc` report. Only fitting a model answers
   that, which is what `calibrate` does.

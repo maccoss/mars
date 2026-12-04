@@ -93,7 +93,7 @@ public sealed class MarsModelFile
 
         public double InSampleMad { get; set; }
 
-        /// <summary>Per-fold median absolute residual, one entry per fold.</summary>
+        /// <summary>Per-fold median absolute deviation of the residual, one entry per fold.</summary>
         public double[] FoldMad { get; set; } = Array.Empty<double>();
 
         /// <summary>Standard deviation across folds of the per-fold MAD.</summary>

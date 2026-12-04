@@ -107,7 +107,8 @@ public static class QcHtmlReport
         AppendWindowPlacement(html, placementByFile);
         AppendVerdict(html, statistics, uncorrected, data.CrossValidation, scale);
         AppendSummaryTables(
-            html, statistics, uncorrected, matchStatistics, inputFiles, toleranceDescription, scale);
+            html, statistics, uncorrected, matchStatistics, inputFiles, toleranceDescription, scale,
+            crossValidated: data.CrossValidation is not null);
 
         bool corrected = data.ErrorAfter.Length == data.ErrorBefore.Length;
 
@@ -222,7 +223,7 @@ public static class QcHtmlReport
 
         html.Append("<div class=\"verdict\"><strong>")
             .Append(reduction.ToString("0.0", CultureInfo.InvariantCulture))
-            .Append("% reduction</strong> in median absolute error, ")
+            .Append("% reduction</strong> in median absolute deviation, ")
             .Append(scale.Format(before)).Append(" &rarr; ")
             .Append(scale.Format(after)).Append(' ').Append(scale.Unit).Append(". ")
             .Append(verdict);
@@ -253,7 +254,7 @@ public static class QcHtmlReport
 
         html.Append("<div class=\"verdict\"><strong>")
             .Append(scale.Format(summary.Mad)).Append(' ').Append(scale.Unit)
-            .Append("</strong> median absolute error across ")
+            .Append("</strong> median absolute deviation across ")
             .Append(summary.Count.ToString("N0", CultureInfo.InvariantCulture))
             .Append(" matched fragments, with a median of ")
             .Append(scale.Format(summary.Median)).Append(' ').Append(scale.Unit).Append(". ");
@@ -428,7 +429,7 @@ public static class QcHtmlReport
             + "and the pooled number is an average over them.",
             Charts.FoldSpread(
                 foldMad, pooled.Mad, CrossValidationReport.Spread(perFold, static f => f.Mad), scale.Unit,
-                "Median absolute residual"));
+                "Median absolute deviation of the residual"));
 
         Figure(html, null, null,
             Charts.FoldSpread(foldR, pooled.PearsonR, cv.PearsonRSpread, "r", "Pearson correlation"));
@@ -472,7 +473,7 @@ public static class QcHtmlReport
     private static void AppendSummaryTables(
         StringBuilder html, TrainingStatistics? statistics, ErrorSummary? uncorrected,
         MatchStatistics matchStatistics, IReadOnlyList<string> inputFiles,
-        string toleranceDescription, ErrorScale scale)
+        string toleranceDescription, ErrorScale scale, bool crossValidated)
     {
         html.Append("<div class=\"grid\">");
 
@@ -486,13 +487,27 @@ public static class QcHtmlReport
         if (statistics is not null)
         {
             html.Append("<section><h2>Model</h2><table>");
-            Row(html, "Training rows", statistics.RowsTrain.ToString("N0", CultureInfo.InvariantCulture));
-            Row(html, "Held out", statistics.RowsValidation.ToString("N0", CultureInfo.InvariantCulture));
+            // Under cross-validation the model is fitted on every row and each row is also
+            // predicted once out of fold, so there is no train/validation split to name: the
+            // rows say what was done instead, as the text report does.
+            Row(
+                html, crossValidated ? "Fitted on" : "Training rows",
+                statistics.RowsTrain.ToString("N0", CultureInfo.InvariantCulture));
+            Row(
+                html, crossValidated ? "Out-of-fold rows" : "Held out",
+                statistics.RowsValidation.ToString("N0", CultureInfo.InvariantCulture));
             // Train and validation MAE come off the model, which is fitted in Th whatever the
             // report is drawn in, so these two stay in Th and say so.
-            Row(html, "Train MAE", Format(statistics.TrainMae) + " Th");
+            Row(html, crossValidated ? "On this data MAE" : "Train MAE", Format(statistics.TrainMae) + " Th");
             if (statistics.RowsValidation > 0)
-                Row(html, "Validation MAE", Format(statistics.ValidationMae) + " Th");
+            {
+                // Under cross-validation ValidationMae carries the out-of-fold median absolute
+                // deviation, not a mean absolute error, so the row is named for what it holds.
+                // The text report makes the same distinction.
+                Row(
+                    html, crossValidated ? "Out-of-fold MAD" : "Validation MAE",
+                    Format(statistics.ValidationMae) + " Th");
+            }
             html.Append("</table></section>");
 
             ErrorSummary before = scale.Pick(statistics.Before, statistics.BeforePpm) ?? statistics.Before;
@@ -502,6 +517,7 @@ public static class QcHtmlReport
             html.Append("<tr><th></th><th>before</th><th>after</th></tr>");
             Row3(html, "Median absolute deviation", before.Mad, after.Mad, scale);
             Row3(html, "Standard deviation", before.StdDev, after.StdDev, scale);
+            Row3(html, "RMS", before.Rms, after.Rms, scale);
             Row3(html, "Median", before.Median, after.Median, scale);
             html.Append("</table></section>");
         }
@@ -510,6 +526,7 @@ public static class QcHtmlReport
             html.Append("<section><h2>Mass error</h2><table>");
             Row(html, "Median absolute deviation", scale.Format(summary.Mad) + " " + scale.Unit);
             Row(html, "Standard deviation", scale.Format(summary.StdDev) + " " + scale.Unit);
+            Row(html, "RMS", scale.Format(summary.Rms) + " " + scale.Unit);
             Row(html, "Median", scale.Format(summary.Median) + " " + scale.Unit);
             Row(html, "Mean absolute error", scale.Format(summary.Mae) + " " + scale.Unit);
             html.Append("</table></section>");
