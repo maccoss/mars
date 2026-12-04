@@ -84,7 +84,7 @@
     <Company>University of Washington</Company>
     <Product>MARS</Product>
     <Copyright>Copyright (c) University of Washington 2026</Copyright>
-    <Version>26.6.0</Version>
+    <Version>26.7.0</Version>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 
