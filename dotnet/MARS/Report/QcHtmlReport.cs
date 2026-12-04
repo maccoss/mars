@@ -487,11 +487,18 @@ public static class QcHtmlReport
         if (statistics is not null)
         {
             html.Append("<section><h2>Model</h2><table>");
-            Row(html, "Training rows", statistics.RowsTrain.ToString("N0", CultureInfo.InvariantCulture));
-            Row(html, "Held out", statistics.RowsValidation.ToString("N0", CultureInfo.InvariantCulture));
+            // Under cross-validation the model is fitted on every row and each row is also
+            // predicted once out of fold, so there is no train/validation split to name: the
+            // rows say what was done instead, as the text report does.
+            Row(
+                html, crossValidated ? "Fitted on" : "Training rows",
+                statistics.RowsTrain.ToString("N0", CultureInfo.InvariantCulture));
+            Row(
+                html, crossValidated ? "Out-of-fold rows" : "Held out",
+                statistics.RowsValidation.ToString("N0", CultureInfo.InvariantCulture));
             // Train and validation MAE come off the model, which is fitted in Th whatever the
             // report is drawn in, so these two stay in Th and say so.
-            Row(html, "Train MAE", Format(statistics.TrainMae) + " Th");
+            Row(html, crossValidated ? "On this data MAE" : "Train MAE", Format(statistics.TrainMae) + " Th");
             if (statistics.RowsValidation > 0)
             {
                 // Under cross-validation ValidationMae carries the out-of-fold median absolute
@@ -520,7 +527,7 @@ public static class QcHtmlReport
             Row(html, "Median absolute deviation", scale.Format(summary.Mad) + " " + scale.Unit);
             Row(html, "Standard deviation", scale.Format(summary.StdDev) + " " + scale.Unit);
             Row(html, "RMS", scale.Format(summary.Rms) + " " + scale.Unit);
-            Row(html, "Median",scale.Format(summary.Median) + " " + scale.Unit);
+            Row(html, "Median", scale.Format(summary.Median) + " " + scale.Unit);
             Row(html, "Mean absolute error", scale.Format(summary.Mae) + " " + scale.Unit);
             html.Append("</table></section>");
         }

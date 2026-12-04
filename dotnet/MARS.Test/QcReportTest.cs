@@ -277,6 +277,77 @@ public sealed class QcHtmlReportTest
         }
     }
 
+    /// <summary>
+    /// A cross-validated model is fitted on every row and predicts each once out of fold, and
+    /// its validation figure is a median absolute deviation. The Model box has to say so
+    /// rather than describe a train/validation split that never happened.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheModelBoxNamesWhatEachFigureIs(bool crossValidated)
+    {
+        var data = BuildData();
+        string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".html");
+        try
+        {
+            FoldMetrics Fold(double mad) => new()
+            {
+                Rows = 400, Mad = mad, Rms = mad * 2, StdDev = mad * 2,
+                Median = 0, PearsonR = 0.7, MadBefore = 0.08,
+            };
+
+            var report = new QcHtmlReport.Data
+            {
+                ErrorBefore = data.ErrorBefore,
+                ErrorAfter = data.ErrorAfter,
+                RetentionTime = data.RetentionTime,
+                FragmentMz = data.FragmentMz,
+                Features = data.Features,
+                ImportanceNames = data.ImportanceNames,
+                Importance = data.Importance,
+                CrossValidation = crossValidated
+                    ? new CrossValidationReport
+                    {
+                        Folds = 3,
+                        Groups = 60,
+                        PerFold = new[] { Fold(0.044), Fold(0.045), Fold(0.046) },
+                        OutOfFold = Fold(0.045),
+                        InSample = Fold(0.043),
+                    }
+                    : null,
+            };
+
+            var statistics = new MARS.Core.TrainingStatistics
+            {
+                RowsTrain = crossValidated ? 400 : 300,
+                RowsValidation = crossValidated ? 400 : 100,
+                TrainMae = 0.05,
+                ValidationMae = 0.045,
+                Before = MARS.Core.MarsStatistics.Summarize(data.ErrorBefore),
+                After = MARS.Core.MarsStatistics.Summarize(data.ErrorAfter),
+            };
+
+            QcHtmlReport.Write(
+                path, report, statistics,
+                new MARS.Core.MatchStatistics { SpectraSeen = 10, FragmentsMatched = 400 },
+                new[] { "run.mzML" }, "0.3 Th", "26.1.0");
+
+            string html = File.ReadAllText(path);
+
+            string[] splitLabels = { "Training rows", "Held out", "Train MAE", "Validation MAE" };
+            string[] cvLabels = { "Fitted on", "Out-of-fold rows", "On this data MAE", "Out-of-fold MAD" };
+            foreach (string label in crossValidated ? cvLabels : splitLabels)
+                Assert.Contains("<tr><td>" + label + "</td>", html, StringComparison.Ordinal);
+            foreach (string label in crossValidated ? splitLabels : cvLabels)
+                Assert.DoesNotContain("<tr><td>" + label + "</td>", html, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void WithoutAModelReportsTheMeasuredErrorAndClaimsNothingMore()
     {

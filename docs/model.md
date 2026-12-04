@@ -359,10 +359,10 @@ legitimate then the best surface to calibrate with is the one fitted to everythi
 
 ### What it reports
 
-Per fold and pooled: median absolute deviation of the residual, RMS, standard deviation, the
-reduction in median absolute deviation, and Pearson r between predicted and observed error. Plus the
-standard deviation of each across folds, which is what says whether a single held-out
-number was luck.
+Per fold and pooled: median absolute deviation of the residual, RMS, standard deviation,
+the reduction in median absolute deviation, and Pearson r between predicted and observed
+error. Plus the standard deviation of each across folds, which is what says whether a single
+held-out number was luck.
 
 On one Stellar run, 146,515 fragments over 2,966 peptides:
 
@@ -405,7 +405,7 @@ answer it gives there is worth reading because it is mostly "there is little to 
 
 Three things to take from it.
 
-**The improvement is small and real.** 5.6% off the median absolute error, 1.2% off the
+**The improvement is small and real.** 5.6% off the median absolute deviation, 1.2% off the
 spread. What the model mostly finds is a constant offset: the median error moves from
 -0.0009 Th to -0.0001 Th, about 89% of a -1.5 ppm bias at m/z 600 removed. The rest of the
 Astral error is not systematic in anything MARS measures.

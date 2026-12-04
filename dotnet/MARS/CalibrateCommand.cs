@@ -287,9 +287,21 @@ public static class CalibrateCommand
             table, calibrationOptions, absoluteTimeOffset, Log.Info, runOfRow);
         TrainingStatistics stats = calibrator.Statistics!;
 
-        Log.Info($"  train MAE {stats.TrainMae:F4} Th, RMSE {stats.TrainRmse:F4} Th");
-        if (stats.RowsValidation > 0)
-            Log.Info($"  val   MAE {stats.ValidationMae:F4} Th, RMSE {stats.ValidationRmse:F4} Th");
+        // Under cross-validation the validation figures are the out-of-fold ones, and the
+        // first of them is a median absolute deviation rather than a mean absolute error. The
+        // reports name them the same way.
+        if (calibrator.CrossValidation is null)
+        {
+            Log.Info($"  train MAE {stats.TrainMae:F4} Th, RMSE {stats.TrainRmse:F4} Th");
+            if (stats.RowsValidation > 0)
+                Log.Info($"  val   MAE {stats.ValidationMae:F4} Th, RMSE {stats.ValidationRmse:F4} Th");
+        }
+        else
+        {
+            Log.Info($"  on this data MAE {stats.TrainMae:F4} Th, RMSE {stats.TrainRmse:F4} Th");
+            if (stats.RowsValidation > 0)
+                Log.Info($"  out-of-fold  MAD {stats.ValidationMae:F4} Th, RMSE {stats.ValidationRmse:F4} Th");
+        }
         Log.Info($"  delta m/z std {stats.Before.StdDev:F4} -> {stats.After.StdDev:F4} Th " +
                  $"({PercentReduction(stats.Before.StdDev, stats.After.StdDev):F1}% reduction)");
         Log.Info($"  delta m/z MAD {stats.Before.Mad:F4} -> {stats.After.Mad:F4} Th " +

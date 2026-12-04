@@ -24,8 +24,11 @@ One-sentence summary of the release, written when there is something to summaris
   cross-validation.** With cross-validation on, that row carries the out-of-fold median
   absolute deviation, and it sat directly under a "Train MAE" that is a true mean absolute
   error. The row is now labelled "Out-of-fold MAD" when cross-validated, as the text
-  report already did. Without cross-validation it is still a mean absolute error on the
-  held-out rows and keeps its name.
+  report already did, and so is the same figure in `mars calibrate`'s console log, which
+  called it "val MAE". The rest of the Model box follows suit: "Train MAE" is "On this data
+  MAE", and the row counts read "Fitted on" and "Out-of-fold rows", since a cross-validated
+  model is fitted on every row and has no held-out split. Without cross-validation the
+  labels are unchanged.
 
 ## Performance
 

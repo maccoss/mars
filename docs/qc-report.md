@@ -207,9 +207,9 @@ standard deviation either side of the fold mean:
 - **One fold well away from the rest** - usually a peptide population that behaves
   differently: a different charge state, a different elution region, a contaminant set.
 
-Two metrics are plotted: median absolute deviation of the residual, which is the accuracy, and Pearson r,
-which is how much of the error's structure the model tracks. They can disagree, and it is
-informative when they do - a fold with a good MAD but a poor r is one where there was little
+Two metrics are plotted: median absolute deviation of the residual, which is the accuracy,
+and Pearson r, which is how much of the error's structure the model tracks. They can
+disagree, and it is informative when they do - a fold with a good MAD but a poor r is one where there was little
 error to find rather than one the model handled well.
 
 Then read the **gap**: the difference between what the correction leaves on the data it was
@@ -349,7 +349,8 @@ on either.
   that section reads healthy too. See
   [the algorithm doc](algorithm.md#anchoring-the-window-on-the-monoisotopic-peak).
 - **Whether the file is well-formed.** That is `mars verify`.
-- **Whether the correction generalizes.** The validation MAE in the summary is the only
-  guard, and it is computed on rows from the same cohort.
+- **Whether the correction generalizes.** The held-out figure in the Model box - the
+  out-of-fold MAD under cross-validation, the validation MAE otherwise - is the only guard,
+  and it is computed on rows from the same cohort.
 - **How much of the error is removable**, in a `qc` report. Only fitting a model answers
   that, which is what `calibrate` does.
