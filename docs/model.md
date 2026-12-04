@@ -359,8 +359,8 @@ legitimate then the best surface to calibrate with is the one fitted to everythi
 
 ### What it reports
 
-Per fold and pooled: median absolute residual, RMS, standard deviation, the reduction in
-median absolute error, and Pearson r between predicted and observed error. Plus the
+Per fold and pooled: median absolute deviation of the residual, RMS, standard deviation, the
+reduction in median absolute deviation, and Pearson r between predicted and observed error. Plus the
 standard deviation of each across folds, which is what says whether a single held-out
 number was luck.
 

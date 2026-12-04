@@ -12,7 +12,7 @@ public readonly struct FoldMetrics
 {
     public required int Rows { get; init; }
 
-    /// <summary>Median absolute residual.</summary>
+    /// <summary>Median absolute deviation of the residual, about its median.</summary>
     public required double Mad { get; init; }
 
     /// <summary>Root mean squared residual.</summary>
@@ -27,10 +27,10 @@ public readonly struct FoldMetrics
     /// <summary>Pearson correlation between predicted and observed error.</summary>
     public required double PearsonR { get; init; }
 
-    /// <summary>Median absolute error before correction, for the same rows.</summary>
+    /// <summary>Median absolute deviation about the median before correction, for the same rows.</summary>
     public required double MadBefore { get; init; }
 
-    /// <summary>Percent reduction in median absolute error.</summary>
+    /// <summary>Percent reduction in median absolute deviation.</summary>
     public double MadReduction => MadBefore > 0 ? 100.0 * (1.0 - (Mad / MadBefore)) : 0.0;
 }
 

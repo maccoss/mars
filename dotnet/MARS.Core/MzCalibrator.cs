@@ -933,7 +933,7 @@ public sealed class MzCalibrator
 
     private static double OutOfFoldMae(double[] y, CrossValidationReport report) =>
         // RMS is carried directly; MAE is not, and recomputing it would need the predictions
-        // again. The median absolute residual is the figure actually reported everywhere.
+        // again. The median absolute deviation of the residual is the figure actually reported everywhere.
         report.OutOfFold.Mad;
 
     private TrainingStatistics Evaluate(
