@@ -233,12 +233,15 @@ public static partial class PwizOutput
         if (!inputPath.EndsWith(".mzML", StringComparison.OrdinalIgnoreCase)) return;
 
         IndexValidationResult index = MzMLValidator.Validate(inputPath, checkChecksum: false);
-        if (!index.IsIndexed || index.BadOffsets.Count == 0) return;
+        // Only the entries matter here. An indexListOffset a few bytes early, as every mzML that
+        // MARS 26.7.0 made from a vendor file has, does not stop pwiz finding the index, and
+        // the offsets in it are right.
+        if (!index.IsIndexed || index.BadEntryOffsets.Count == 0) return;
 
         throw new InvalidDataException(
             $"The index of {Path.GetFileName(inputPath)} does not match its spectra: "
-            + $"{index.BadOffsets.Count:N0} of {index.SpectrumOffsets + index.ChromatogramOffsets:N0} "
-            + $"entries are wrong (first: {index.BadOffsets[0]}). MARS reads spectra through the "
+            + $"{index.BadEntryOffsets.Count:N0} of {index.SpectrumOffsets + index.ChromatogramOffsets:N0} "
+            + $"entries are wrong (first: {index.BadEntryOffsets[0]}). MARS reads spectra through the "
             + "index, so it would write them under the wrong ids. Convert the vendor file to mzML "
             + "again, or calibrate the vendor file directly.");
     }

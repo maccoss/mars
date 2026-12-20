@@ -20,8 +20,13 @@ public sealed class IndexValidationResult
 
     public int ChromatogramOffsets { get; init; }
 
-    /// <summary>Offsets that do not land on the element they claim to.</summary>
+    /// <summary>Offsets that do not land on the element they claim to, indexListOffset
+    /// included.</summary>
     public List<string> BadOffsets { get; init; } = new();
+
+    /// <summary>The entries of <see cref="BadOffsets"/> that belong to a spectrum or a
+    /// chromatogram: the ones a reader going through the index would act on.</summary>
+    public List<string> BadEntryOffsets { get; init; } = new();
 
     public bool ChecksumPresent { get; init; }
 
@@ -71,6 +76,7 @@ public static class MzMLValidator
         }
 
         var bad = new List<string>();
+        var badEntries = new List<string>();
         var probe = new byte[2048];
 
         string atIndexList = ReadText(stream, indexListOffset, probe);
@@ -88,7 +94,7 @@ public static class MzMLValidator
             (string name, string id, long offset) = entries[i];
             if (offset < 0 || offset >= file.Length)
             {
-                bad.Add($"{name} '{id}' offset {offset} is outside the file");
+                badEntries.Add($"{name} '{id}' offset {offset} is outside the file");
                 continue;
             }
 
@@ -96,13 +102,13 @@ public static class MzMLValidator
             string expected = "<" + name;
             if (!text.StartsWith(expected, StringComparison.Ordinal))
             {
-                bad.Add($"{name} '{id}' offset {offset} lands on \"{Truncate(text, 24)}\", not {expected}");
+                badEntries.Add($"{name} '{id}' offset {offset} lands on \"{Truncate(text, 24)}\", not {expected}");
             }
             else if (IdOf(text) is string found && found != WebUtility.HtmlDecode(id))
             {
                 // An index left over from before the file was changed can land on a start tag
                 // by chance, and on the wrong spectrum.
-                bad.Add($"{name} '{id}' offset {offset} lands on '{found}'");
+                badEntries.Add($"{name} '{id}' offset {offset} lands on '{found}'");
             }
         }
 
@@ -118,7 +124,8 @@ public static class MzMLValidator
             IsIndexed = true,
             SpectrumOffsets = spectrumCount,
             ChromatogramOffsets = chromatogramCount,
-            BadOffsets = bad,
+            BadOffsets = [.. bad, .. badEntries],
+            BadEntryOffsets = badEntries,
             ChecksumPresent = checksumPresent,
             ChecksumValid = checksumPresent &&
                             string.Equals(computed, recordedChecksum, StringComparison.OrdinalIgnoreCase),

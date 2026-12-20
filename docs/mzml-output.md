@@ -177,4 +177,5 @@ MARS will not take such a file, or any other mzML whose index points a spectrum 
 place, as input. pwiz reads an mzML through its index and names each spectrum by the index entry,
 so a wrong offset would put one scan's peaks under another scan's id without any error. MARS checks
 every offset before it starts, which takes about a second for a 1.5 GB run, and stops with an error
-naming the first wrong one. An mzML with no index is read in order and needs no check.
+naming the first wrong one. An mzML with no index is read in order and needs no check. An `indexListOffset` a few bytes early, as in every mzML that MARS 26.7.0 made from a vendor file, is
+reported by `--validate` but does not stop MARS: pwiz still finds the index, and its offsets are right.

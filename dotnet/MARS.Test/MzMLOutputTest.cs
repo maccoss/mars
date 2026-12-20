@@ -302,6 +302,36 @@ public sealed class MzMLOutputTest : IDisposable
     }
 
     /// <summary>
+    /// MARS 26.7.0 wrote every mzML it made from a vendor file with indexListOffset a few bytes
+    /// before the index, and every other offset right. pwiz finds the index regardless and reads
+    /// the spectra correctly, so such a file is reported as invalid but still taken as input.
+    /// </summary>
+    [Fact]
+    public void AnEarlyIndexListOffsetAloneIsNotRefused()
+    {
+        if (!PwizOutput.Available) return;
+
+        string good = Path.Combine(_directory, "good.mzML");
+        SyntheticMzML.Write(good, spectrumCount: 20, chromatogramCount: 1);
+        string text = File.ReadAllText(good);
+        Match offset = Regex.Match(text, "<indexListOffset>(\\d+)</indexListOffset>");
+        Group digits = offset.Groups[1];
+        string early = (long.Parse(digits.Value, CultureInfo.InvariantCulture) - 2).ToString(CultureInfo.InvariantCulture);
+        Assert.Equal(digits.Length, early.Length);
+        string input = Path.Combine(_directory, "early.mzML");
+        File.WriteAllText(input, text[..digits.Index] + early + text[(digits.Index + digits.Length)..], new UTF8Encoding(false));
+
+        IndexValidationResult index = MzMLValidator.Validate(input);
+        Assert.Single(index.BadOffsets);
+        Assert.Empty(index.BadEntryOffsets);
+
+        PwizOutput.RequireUsableIndex(input);
+        string output = Write(input, "output.mzML", Model);
+        AssertSound(output, spectra: 20, chromatograms: 1);
+        Assert.True(MzMLComparer.Compare(input, output).IntensityBitIdentical);
+    }
+
+    /// <summary>
     /// Training reads an mzML with MARS's parser, which takes the selected ion when there is no
     /// isolation window. Correction reads it through pwiz and has to arrive at the same
     /// precursor m/z, or the model is scored on a value it never saw.
