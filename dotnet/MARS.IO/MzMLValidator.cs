@@ -42,7 +42,9 @@ public static class MzMLValidator
     /// matches.
     /// </summary>
     /// <param name="maxOffsetsChecked">0 checks every offset; a positive value samples evenly.</param>
-    public static IndexValidationResult Validate(string path, int maxOffsetsChecked = 0)
+    /// <param name="checkChecksum">False skips the SHA-1, which reads the whole file, for a
+    /// caller that needs only the offsets. ChecksumValid is then false.</param>
+    public static IndexValidationResult Validate(string path, int maxOffsetsChecked = 0, bool checkChecksum = true)
     {
         var file = new FileInfo(path);
         using FileStream stream = File.OpenRead(path);
@@ -106,7 +108,7 @@ public static class MzMLValidator
 
         bool checksumPresent = recordedChecksum.Length > 0;
         string computed = string.Empty;
-        if (checksumPresent)
+        if (checksumPresent && checkChecksum)
         {
             computed = ComputeChecksum(stream, checksumTagOffset);
         }

@@ -60,6 +60,7 @@
 
   <ItemGroup Condition="'$(PwizAvailable)' != 'true'">
     <Compile Remove="MarsSpectrumList.cs" />
+    <Compile Remove="PrecursorWindow.cs" />
     <Compile Remove="Provenance.cs" />
     <Compile Remove="PwizWriteBackend.cs" />
     <Compile Remove="PwizSpectrumSource.cs" />

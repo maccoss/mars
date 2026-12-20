@@ -271,6 +271,11 @@ corrects the batch in parallel. That run goes from 318 s on one thread to 103 s 
 Reads stay sequential: they are 5% of the work and the vendor readers are not thread-safe.
 What is left after the model is parallelized is mostly pwiz's encoder, which is inside pwiz.
 
+An mzML input is the exception to sequential reading: pwiz parses it ahead of the writer on
+worker threads of its own. Those come out of the same `--threads` count, so that reading and
+scoring together never use more than it: a quarter goes to reading, at least 2 once there are 4
+threads and at most 8, and the rest to scoring. Below 4 threads there are no reading workers.
+
 ### Byte-reproducibility
 
 mzML and mzXML are byte-reproducible: the same input, model and version produce the same

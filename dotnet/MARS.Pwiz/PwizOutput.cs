@@ -2,7 +2,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using MARS.Core;
+using MARS.IO;
 
 namespace MARS.Pwiz;
 
@@ -210,6 +212,64 @@ public static partial class PwizOutput
 #else
         return PwizWriteBackend.Write(request);
 #endif
+    }
+
+    /// <summary>
+    /// Throws when an mzML input's index points any spectrum somewhere other than that spectrum.
+    /// </summary>
+    /// <remarks>
+    /// pwiz reads an indexed mzML through its index: it seeks to the recorded offset, parses
+    /// what is there and gives it the id the index names. A wrong offset therefore puts one
+    /// scan's peaks under another scan's id, and the write still succeeds. Files written by a
+    /// tool that changed the spectra without rewriting the index have exactly this fault,
+    /// MARS 0.1.0 to 0.1.2 among them. Checking costs a short read at each offset, about a
+    /// second for a 1.5 GB run, and the checksum is not computed. An input without an index is
+    /// read whole and needs no check, and anything but mzML is not read this way.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">The index is wrong.</exception>
+    public static void RequireUsableIndex(string inputPath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(inputPath);
+        if (!inputPath.EndsWith(".mzML", StringComparison.OrdinalIgnoreCase)) return;
+
+        IndexValidationResult index = MzMLValidator.Validate(inputPath, checkChecksum: false);
+        if (!index.IsIndexed || index.BadOffsets.Count == 0) return;
+
+        throw new InvalidDataException(
+            $"The index of {Path.GetFileName(inputPath)} does not match its spectra: "
+            + $"{index.BadOffsets.Count:N0} of {index.SpectrumOffsets + index.ChromatogramOffsets:N0} "
+            + $"entries are wrong (first: {index.BadOffsets[0]}). MARS reads spectra through the "
+            + "index, so it would write them under the wrong ids. Convert the vendor file to mzML "
+            + "again, or calibrate the vendor file directly.");
+    }
+
+    /// <summary>
+    /// Divides <c>--threads</c> between parsing an mzML input and scoring the model, so that
+    /// the two together stay within it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// pwiz parses an indexed mzML ahead of the writer on worker threads of its own, while MARS
+    /// scores the model on its own threads. Giving each the whole count ran up to twice what
+    /// the user asked for. One decode thread means no workers: each spectrum is parsed on the
+    /// thread that asks for it, between batches, so it adds nothing to the count.
+    /// </para>
+    /// <para>
+    /// Scoring is most of a write's time, so it gets most of the threads. Parsing gets a
+    /// quarter, at least 2 once there are 4 to share and at most 8, where pwiz measured no
+    /// further gain. Below 4 there are no workers. A vendor input is not parsed this way, so
+    /// scoring gets every thread.
+    /// </para>
+    /// </remarks>
+    /// <param name="threads">The user's count. Zero or less means one per processor.</param>
+    /// <param name="mzmlInput">Whether the input is an mzML, which pwiz parses ahead.</param>
+    public static (int Decode, int Score) SplitThreads(int threads, bool mzmlInput)
+    {
+        int total = threads <= 0 ? Environment.ProcessorCount : threads;
+        if (!mzmlInput || total < 4) return (1, total);
+
+        int decode = Math.Clamp(total / 4, 2, 8);
+        return (decode, total - decode);
     }
 
     /// <summary>Throws when this build has no writer, saying how to get one.</summary>

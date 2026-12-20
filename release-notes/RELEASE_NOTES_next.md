@@ -31,6 +31,11 @@ Corrected files now record that MARS made them, with its version, and every form
 - **Index checks are stricter.** `mars verify` and `--validate` now also report an offset that
   lands on a different spectrum from the one it names, and an `indexListOffset` that is not at
   the index.
+- **A vendor file whose spectra give a selected ion but no isolation window is now matched on
+  the selected ion.** Its precursor m/z was read as 0. MARS's own mzML reader has always fallen
+  back to the selected ion, plus and minus 0.5 m/z, and the vendor reader now does the same.
+  **This changes the written output** of such files; Thermo files record isolation windows and
+  are not affected.
 
 ## Files from MARS 0.1.0 to 0.1.2
 
@@ -39,10 +44,19 @@ so its offsets are wrong. This was fixed in 0.1.3, but the files themselves are 
 `mars compare original.mzML corrected.mzML --validate` reports one as an invalid index. Correct
 the original again to replace it.
 
+MARS now refuses such a file as input, and any other mzML whose index points a spectrum at the
+wrong place, before it does any work. It reads mzML through the index, so it would otherwise
+write one scan's peaks under another scan's id. 26.7.0 read the file in order and was not
+affected.
+
 ## Performance
 
 - **Writing mzML from mzML is slower**: 92 s against 20 s for a 1.5 GB Stellar file on 12
   threads. ProteoWizard compresses on one thread, where the writer it replaces used all of them.
+- **`--threads` now covers reading as well as scoring.** ProteoWizard reads an mzML ahead on
+  threads of its own, and was given the whole `--threads` count on top of MARS's, so a run
+  could use about twice the cores asked for. The count is now divided: a quarter for reading
+  (2 to 8, none below 4 threads), the rest for scoring.
 - **Checking an index is much faster**: 7 s against 72 s on a 98,280-spectrum file. It had been
   reading the rest of the index again for every spectrum.
 

@@ -80,7 +80,7 @@ specify from the outside, and they are also where a port most reliably goes wron
 | Target framework | `net10.0` | **Revised twice.** See below. |
 | Model implementation | Reuse `Osprey.ML.GradientBoostedTrees` | Already implements the XGBoost regularized objective (histogram split finding, Newton boosting, L1 + L2 leaf penalties, gamma, min_child_weight, subsampling) and is already deterministic by construction. |
 | Model ownership | `Osprey.ML` remains the sole owner | `Osprey.FDR` needs it on net472, which MARS at net10 cannot supply. Two copies would drift silently in the split-finding code. |
-| mzML strategy | Passthrough | Byte-preserving modification of the existing file. Established in the Python implementation after psims and lxml-rewrite approaches produced files that broke DIA-NN and SeeMS. |
+| mzML strategy | Passthrough (**superseded after 26.7.0**: pwiz writes every format, see [mzml-output.md](mzml-output.md)) | Byte-preserving modification of the existing file. Established in the Python implementation after psims and lxml-rewrite approaches produced files that broke DIA-NN and SeeMS. |
 | Python removal | After acceptance gates pass | Not before. |
 
 ### Revision: target framework

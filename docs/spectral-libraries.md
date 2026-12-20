@@ -113,9 +113,9 @@ identifies anything in these runs, because the report never identifies a decoy. 
 which applied - `N decoy precursors dropped (column 'Decoy')`, or that the library has no
 decoy column - and warns when neither can work.
 
-> This reader has been exercised against parquet files written by the test suite, not against
-> real DIA-NN output. Treat the first run against a real DIA-NN result as a check of the
-> reader as much as of the data.
+This reader has been run on real output from DIA-NN 2.3.2, on one Stellar run: 4,687 precursors
+and 56,244 fragments read, all 4,687 with an RT window from the report, and the 27 decoys in the
+library dropped.
 
 ## BiblioSpec (.blib)
 

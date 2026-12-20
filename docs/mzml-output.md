@@ -31,12 +31,12 @@ text is not, because the file is written afresh. Compare files with `mars compar
 ## Provenance
 
 mzML asks any program that changes a file to say so, and keeps the record in three lists.
-Corrected files written before this was added carry none of it.
+Corrected files written by 26.7.0 and earlier carry none of it.
 
 **`softwareList`** names the program and its version:
 
 ```xml
-<software id="MARS_26.7.0" version="26.7.0">
+<software id="MARS_{version}" version="{version}">
   <cvParam cvRef="MS" accession="MS:1000799" name="custom unreleased software tool" value="MARS"/>
 </software>
 ```
@@ -53,7 +53,7 @@ keeps every step the input already recorded and adds its own after them:
   <processingMethod order="0" softwareRef="pwiz"> ... Conversion to mzML ... </processingMethod>
   <processingMethod order="1" softwareRef="pwiz"> ... peak picking ... </processingMethod>
   <processingMethod order="2" softwareRef="pwiz_4.0.26352"> ... Conversion to mzML ... </processingMethod>
-  <processingMethod order="3" softwareRef="MARS_26.7.0">
+  <processingMethod order="3" softwareRef="MARS_{version}">
     <cvParam cvRef="MS" accession="MS:1001485" name="m/z calibration" value=""/>
     <userParam name="MARS corrected" value="m/z of the MS2 spectra"/>
   </processingMethod>
@@ -75,6 +75,12 @@ Correcting a file that MARS has already corrected adds a second calibration step
 replacing the first, so a file corrected twice by mistake can be recognised.
 
 mzXML carries the same software and processing steps. mgf has nowhere to put them.
+
+The header is plain text at the top of the file, so this shows which MARS made one:
+
+```bash
+head -c 20000 run-mars.mzML | grep "MARS_"
+```
 
 ## Index and checksum
 
@@ -102,8 +108,9 @@ a Stellar run 61% larger. A vendor file has no encoding to match and gets 64-bit
 input compresses to different bytes on Windows and Linux even though the values are identical.
 Equivalence is therefore defined on decoded values throughout.
 
-Correcting makes the m/z arrays a little less compressible, so a corrected file is typically about
-10% larger than its input.
+Correcting makes the m/z arrays less compressible, so a corrected file is larger than its input.
+How much depends on the model: about a third for a 1.5 GB Stellar run with a model trained on real
+identifications (1.49 GB to 1.96 GB). Nothing is added to the spectra.
 
 ## Verifying output
 
@@ -124,6 +131,11 @@ result:
 `mars apply --validate` makes the last two checks on a corrected file. If something looks wrong
 with one, run `verify` on its input first. It separates "the file handling is broken" from "the
 model is doing something strange", and those have very different fixes.
+
+The same has been checked in a search engine. DIA-NN 2.3.2 searched a Stellar mzML and the copy
+`verify` writes of it, with the same settings, and reported the same figures for both: the retention
+time window, the mass accuracy it chose, the numbers of target and decoy matches, and 4,653
+precursors at 1% FDR. Skyline has not been tried.
 
 To compare two files that were produced independently, use decoded values rather than `cmp`:
 
@@ -160,3 +172,9 @@ the input along with everything else, so its offsets are those of the file **bef
 That was fixed in 0.1.3. `mars compare original.mzML corrected.mzML --validate` reports it as an
 invalid index; correct the original again with a current MARS. `mars verify` does not report it,
 because it checks the copy it writes, which gets an index of its own.
+
+MARS will not take such a file, or any other mzML whose index points a spectrum at the wrong
+place, as input. pwiz reads an mzML through its index and names each spectrum by the index entry,
+so a wrong offset would put one scan's peaks under another scan's id without any error. MARS checks
+every offset before it starts, which takes about a second for a 1.5 GB run, and stops with an error
+naming the first wrong one. An mzML with no index is read in order and needs no check.

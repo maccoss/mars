@@ -114,6 +114,12 @@ public static class CalibrateCommand
         // Found out now rather than after training. Reporting alone needs no writer.
         if (!noRecalibrate) PwizOutput.RequireAvailable(outputFormat);
 
+        // Also now: a wrong index would only stop the write, after the whole training run.
+        if (!noRecalibrate)
+        {
+            foreach (string file in mzmlFiles) PwizOutput.RequireUsableIndex(file);
+        }
+
         Log.Info($"Found {mzmlFiles.Count} mzML file(s) to process");
 
         // Checked before any file is opened: otherwise the fit would refuse it only after

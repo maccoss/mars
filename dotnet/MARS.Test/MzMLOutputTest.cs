@@ -10,6 +10,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using MARS.Cli;
 using MARS.Core;
@@ -271,6 +272,97 @@ public sealed class MzMLOutputTest : IDisposable
         Assert.Equal(Program.ExitSuccess, Program.Main(new[] { "verify", input }));
         Assert.Equal(Program.ExitSuccess,
             Program.Main(new[] { "verify", Path.Combine(_directory, "run-mars.mzML") }));
+    }
+
+    /// <summary>
+    /// pwiz reads an indexed mzML through its index and names each spectrum by it, so an offset
+    /// that lands on the next spectrum would put that spectrum's peaks under this one's id. Such
+    /// an input is refused before anything is written.
+    /// </summary>
+    [Fact]
+    public void AnInputWhoseIndexPointsAtTheWrongSpectrumIsRefused()
+    {
+        if (!PwizOutput.Available) return;
+
+        string good = Path.Combine(_directory, "good.mzML");
+        SyntheticMzML.Write(good, spectrumCount: 20, chromatogramCount: 1);
+        string text = File.ReadAllText(good);
+        MatchCollection offsets = Regex.Matches(text, "<offset idRef=\"[^\"]*\">(\\d+)</offset>");
+        Group fifth = offsets[5].Groups[1], sixth = offsets[6].Groups[1];
+        Assert.Equal(fifth.Length, sixth.Length);
+        string bad = Path.Combine(_directory, "bad.mzML");
+        File.WriteAllText(bad, text[..fifth.Index] + sixth.Value + text[(fifth.Index + fifth.Length)..], new UTF8Encoding(false));
+
+        PwizOutput.RequireUsableIndex(good);
+        var error = Assert.Throws<InvalidDataException>(() => PwizOutput.RequireUsableIndex(bad));
+        Assert.Contains("1 of 21 entries", error.Message, StringComparison.Ordinal);
+
+        Assert.Throws<InvalidDataException>(() => Write(bad, "output.mzML", Model));
+        Assert.False(File.Exists(Path.Combine(_directory, "output.mzML")));
+    }
+
+    /// <summary>
+    /// Training reads an mzML with MARS's parser, which takes the selected ion when there is no
+    /// isolation window. Correction reads it through pwiz and has to arrive at the same
+    /// precursor m/z, or the model is scored on a value it never saw.
+    /// </summary>
+    [Fact]
+    public void ASelectedIonStandsInForAMissingIsolationWindow()
+    {
+        if (!PwizOutput.Available) return;
+
+        string indexed = Path.Combine(_directory, "indexed.mzML");
+        SyntheticMzML.Write(indexed, spectrumCount: 40, chromatogramCount: 1, peaksPerSpectrum: 100);
+        string text = File.ReadAllText(indexed);
+        text = text[text.IndexOf("<mzML", StringComparison.Ordinal)..(text.IndexOf("</mzML>", StringComparison.Ordinal) + "</mzML>".Length)];
+
+        var window = new Regex("<isolationWindow>.*?name=\"isolation window target m/z\" value=\"([^\"]+)\".*?</isolationWindow>", RegexOptions.Singleline);
+        string selected = window.Replace(text, m =>
+            "<selectedIonList count=\"1\"><selectedIon><cvParam cvRef=\"MS\" accession=\"MS:1000744\" " +
+            "name=\"selected ion m/z\" value=\"" + m.Groups[1].Value + "\" unitCvRef=\"MS\" " +
+            "unitAccession=\"MS:1000040\" unitName=\"m/z\"/></selectedIon></selectedIonList>");
+        string neither = window.Replace(text, string.Empty);
+        Assert.NotEqual(text, selected);
+
+        string Input(string name, string content)
+        {
+            string path = Path.Combine(_directory, name);
+            File.WriteAllText(path, content, new UTF8Encoding(false));
+            return path;
+        }
+
+        string fromWindow = Write(Input("window.mzML", text), "window-out.mzML", PrecursorModel);
+        string fromSelected = Write(Input("selected.mzML", selected), "selected-out.mzML", PrecursorModel);
+        string fromNeither = Write(Input("neither.mzML", neither), "neither-out.mzML", PrecursorModel);
+
+        MzMLComparison same = MzMLComparer.Compare(fromWindow, fromSelected);
+        Assert.Equal(40, same.SpectraCompared);
+        Assert.True(same.MzBitIdentical, string.Join("; ", same.Problems));
+
+        // Without either, the model sees no precursor at all: proof that it is used.
+        Assert.False(MzMLComparer.Compare(fromWindow, fromNeither).MzBitIdentical);
+    }
+
+    /// <summary>A model whose correction depends on the precursor m/z.</summary>
+    private static readonly MzCalibrator PrecursorModel = FitPrecursorModel();
+
+    private static MzCalibrator FitPrecursorModel()
+    {
+        var table = new MatchTable(new[] { MarsFeature.PrecursorMz, MarsFeature.FragmentMz });
+        var random = new Random(5);
+        for (var i = 0; i < 600; i++)
+        {
+            double precursorMz = 400 + (random.NextDouble() * 20);
+            double fragmentMz = 200 + (random.NextDouble() * 1200);
+            table.Set(MarsFeature.PrecursorMz, precursorMz);
+            table.Set(MarsFeature.FragmentMz, fragmentMz);
+            table.DeltaMz.Add((precursorMz - 400) * 0.01);
+            table.ObservedIntensity.Add(1000);
+            table.PeptideGroup.Add(i / 8);
+            table.CommitRow();
+        }
+
+        return MzCalibrator.Fit(table, new CalibrationOptions { CvFolds = 0 }, absoluteTimeOffset: 0);
     }
 
     private static readonly MzCalibrator Model = FitModel();

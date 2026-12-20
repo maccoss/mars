@@ -224,7 +224,9 @@ silently running with the wrong tolerance.
 | a feature's definition | `MARS.Core/MarsFeature.cs`, `FragmentMatcher.cs` |
 | training or hyperparameters | `MARS.Core/MzCalibrator.cs` |
 | the boosting itself | upstream in pwiz, then re-sync. Not the vendored copy |
-| how corrected files are written | `MARS.IO/MzMLWriter.cs` |
+| how corrected files are written | `MARS.Pwiz/PwizWriteBackend.cs`, `MarsSpectrumList.cs` |
+| what a corrected file records about MARS | `MARS.Pwiz/Provenance.cs` |
+| the mzML index offset and checksum | `MARS.IO/MzMLTrailerStream.cs` |
 | a library format | `MARS.IO/*LibraryReader.cs` |
 | the QC figures | `MARS/Report/` |
 | a command-line option | `MARS/*Command.cs` and its `PrintHelp` |

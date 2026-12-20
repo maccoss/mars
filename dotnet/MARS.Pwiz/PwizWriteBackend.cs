@@ -27,8 +27,13 @@ internal static class PwizWriteBackend
 
     public static PwizWriteResult Write(PwizWriteRequest request)
     {
+        PwizOutput.RequireUsableIndex(request.InputPath);
+
         string? directory = Path.GetDirectoryName(Path.GetFullPath(request.OutputPath));
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+
+        (int decodeThreads, int scoreThreads) = PwizOutput.SplitThreads(
+            request.Threads, request.InputPath.EndsWith(".mzML", StringComparison.OrdinalIgnoreCase));
 
         using var msd = new MSData();
         // Combined the same way the reader does, so that what is written matches what was
@@ -40,8 +45,8 @@ internal static class PwizWriteBackend
                 CombineIonMobilitySpectra = true,
 
                 // Applies to an mzML input, whose arrays have to be inflated. Order and values
-                // do not depend on it.
-                MzmlDecodeThreads = request.Threads <= 0 ? Environment.ProcessorCount : request.Threads,
+                // do not depend on it. Shared with scoring so the two stay within --threads.
+                MzmlDecodeThreads = decodeThreads,
             });
 
         if (msd.Run.SpectrumList is null)
@@ -61,7 +66,7 @@ internal static class PwizWriteBackend
             request.Options,
             request.AcquisitionStartTime,
             request.Temperatures,
-            request.Threads,
+            scoreThreads,
             processing);
 
         msd.Run.SpectrumList = mars;
