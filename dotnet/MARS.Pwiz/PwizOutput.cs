@@ -243,35 +243,6 @@ public static partial class PwizOutput
             + "again, or calibrate the vendor file directly.");
     }
 
-    /// <summary>
-    /// Divides <c>--threads</c> between parsing an mzML input and scoring the model, so that
-    /// the two together stay within it.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// pwiz parses an indexed mzML ahead of the writer on worker threads of its own, while MARS
-    /// scores the model on its own threads. Giving each the whole count ran up to twice what
-    /// the user asked for. One decode thread means no workers: each spectrum is parsed on the
-    /// thread that asks for it, between batches, so it adds nothing to the count.
-    /// </para>
-    /// <para>
-    /// Scoring is most of a write's time, so it gets most of the threads. Parsing gets a
-    /// quarter, at least 2 once there are 4 to share and at most 8, where pwiz measured no
-    /// further gain. Below 4 there are no workers. A vendor input is not parsed this way, so
-    /// scoring gets every thread.
-    /// </para>
-    /// </remarks>
-    /// <param name="threads">The user's count. Zero or less means one per processor.</param>
-    /// <param name="mzmlInput">Whether the input is an mzML, which pwiz parses ahead.</param>
-    public static (int Decode, int Score) SplitThreads(int threads, bool mzmlInput)
-    {
-        int total = threads <= 0 ? Environment.ProcessorCount : threads;
-        if (!mzmlInput || total < 4) return (1, total);
-
-        int decode = Math.Clamp(total / 4, 2, 8);
-        return (decode, total - decode);
-    }
-
     /// <summary>Throws when this build has no writer, saying how to get one.</summary>
     /// <exception cref="NotSupportedException">This build was compiled without pwiz.</exception>
     public static void RequireAvailable(MarsOutputFormat format)

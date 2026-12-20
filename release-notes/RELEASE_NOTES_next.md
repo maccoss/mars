@@ -53,10 +53,6 @@ affected.
 
 - **Writing mzML from mzML is slower**: 92 s against 20 s for a 1.5 GB Stellar file on 12
   threads. ProteoWizard compresses on one thread, where the writer it replaces used all of them.
-- **`--threads` now covers reading as well as scoring.** ProteoWizard reads an mzML ahead on
-  threads of its own, and was given the whole `--threads` count on top of MARS's, so a run
-  could use about twice the cores asked for. The count is now divided: a quarter for reading
-  (2 to 8, none below 4 threads), the rest for scoring.
 - **Checking an index is much faster**: 7 s against 72 s on a 98,280-spectrum file. It had been
   reading the rest of the index again for every spectrum.
 

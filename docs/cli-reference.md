@@ -272,9 +272,10 @@ Reads stay sequential: they are 5% of the work and the vendor readers are not th
 What is left after the model is parallelized is mostly pwiz's encoder, which is inside pwiz.
 
 An mzML input is the exception to sequential reading: pwiz parses it ahead of the writer on
-worker threads of its own. Those come out of the same `--threads` count, so that reading and
-scoring together never use more than it: a quarter goes to reading, at least 2 once there are 4
-threads and at most 8, and the rest to scoring. Below 4 threads there are no reading workers.
+worker threads of its own, `--threads` of them beside the scoring threads. That still stays
+within `--threads` in practice, because the writer encodes on one thread and paces both: on a
+12-processor machine `--threads 4` peaked at 4.2 cores and `--threads 12` at 5.7. Dividing the
+count between the two instead was tried, and made `--threads 4` about a third slower.
 
 ### Byte-reproducibility
 

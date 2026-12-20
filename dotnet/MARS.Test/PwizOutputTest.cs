@@ -231,27 +231,6 @@ public class PwizOutputTest
         return directory;
     }
 
-    /// <summary>
-    /// pwiz parses an mzML ahead on threads of its own while MARS scores on its own, so the two
-    /// have to share --threads rather than each take all of it.
-    /// </summary>
-    [Fact]
-    public void ParsingAndScoringTogetherStayWithinTheThreadCount()
-    {
-        for (int threads = 1; threads <= 128; threads++)
-        {
-            (int decode, int score) = PwizOutput.SplitThreads(threads, mzmlInput: true);
-            int workers = decode > 1 ? decode : 0;
-            Assert.True(workers + score <= threads, $"{threads}: {decode} decode + {score} score");
-            Assert.True(score >= 1 && decode >= 1 && decode <= 8, $"{threads}: {decode}/{score}");
-
-            Assert.Equal((1, threads), PwizOutput.SplitThreads(threads, mzmlInput: false));
-        }
-
-        (int d, int s) = PwizOutput.SplitThreads(0, mzmlInput: true);
-        Assert.True((d > 1 ? d : 0) + s <= Environment.ProcessorCount);
-    }
-
     private static void Delete(string directory)
     {
         try { Directory.Delete(directory, recursive: true); } catch (IOException) { }

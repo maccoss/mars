@@ -32,9 +32,6 @@ internal static class PwizWriteBackend
         string? directory = Path.GetDirectoryName(Path.GetFullPath(request.OutputPath));
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
-        (int decodeThreads, int scoreThreads) = PwizOutput.SplitThreads(
-            request.Threads, request.InputPath.EndsWith(".mzML", StringComparison.OrdinalIgnoreCase));
-
         using var msd = new MSData();
         // Combined the same way the reader does, so that what is written matches what was
         // matched and modelled. Reading a frame one way and writing it another would put
@@ -45,8 +42,16 @@ internal static class PwizWriteBackend
                 CombineIonMobilitySpectra = true,
 
                 // Applies to an mzML input, whose arrays have to be inflated. Order and values
-                // do not depend on it. Shared with scoring so the two stay within --threads.
-                MzmlDecodeThreads = decodeThreads,
+                // do not depend on it.
+                //
+                // These workers and the scoring threads each get the whole count, which looks
+                // like twice what was asked for. It is not, in practice: the writer encodes on
+                // one thread and paces both. On a 12,480-spectrum Stellar mzML with 12 logical
+                // processors, --threads 4 peaked at 4.2 cores in any quarter second (under 3
+                // for 95% of the run) and --threads 12 at 5.7. Dividing the count between them
+                // instead made --threads 4 take 40-48 s rather than 33 s, and gained nothing
+                // at 12.
+                MzmlDecodeThreads = request.Threads <= 0 ? Environment.ProcessorCount : request.Threads,
             });
 
         if (msd.Run.SpectrumList is null)
@@ -66,7 +71,7 @@ internal static class PwizWriteBackend
             request.Options,
             request.AcquisitionStartTime,
             request.Temperatures,
-            scoreThreads,
+            request.Threads,
             processing);
 
         msd.Run.SpectrumList = mars;
