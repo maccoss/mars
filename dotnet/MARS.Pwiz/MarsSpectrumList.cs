@@ -18,9 +18,8 @@ namespace MARS.Pwiz;
 /// <remarks>
 /// <para>
 /// This is the whole of the integration. MARS's science is untouched and reached through the
-/// same <see cref="SpectrumCorrector"/> the byte-splice writer uses, so whichever format is
-/// being written gets exactly the values mzML would have got - verified by writing both and
-/// diffing them with <c>mars compare</c>, which found no difference across 82,349,582 peaks.
+/// same <see cref="SpectrumCorrector"/> whichever format is being written, so all of them
+/// carry the same values.
 /// </para>
 /// <para>
 /// Derived from <c>SpectrumListBase</c> in <c>Pwiz.Data.MsData</c> rather than
@@ -62,6 +61,7 @@ internal sealed class MarsSpectrumList : SpectrumListBase
     private readonly TemperatureSet? _temperatures;
     private readonly double? _acquisitionStart;
     private readonly int _threads;
+    private readonly DataProcessing? _processing;
 
     private readonly Worker _serial = new();
     private readonly Spectrum?[] _batch;
@@ -71,10 +71,14 @@ internal sealed class MarsSpectrumList : SpectrumListBase
     private long _correctorTicks;
     private long _readerTicks;
 
+    /// <param name="processing">The history the output should give these spectra; see
+    /// <see cref="Provenance"/>. The inner list's own when null.</param>
     public MarsSpectrumList(
         ISpectrumList inner, MzCalibrator? calibrator, CorrectionOptions options,
-        double? acquisitionStart, TemperatureSet? temperatures, int threads)
+        double? acquisitionStart, TemperatureSet? temperatures, int threads,
+        DataProcessing? processing = null)
     {
+        _processing = processing;
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _centroider = inner as IVendorCentroidingSpectrumList;
         _corrector = calibrator is null ? null : new SpectrumCorrector(calibrator, options);
@@ -105,7 +109,7 @@ internal sealed class MarsSpectrumList : SpectrumListBase
 
     public override SpectrumIdentity SpectrumIdentity(int index) => _inner.SpectrumIdentity(index);
 
-    public override DataProcessing? DataProcessing => _inner.DataProcessing;
+    public override DataProcessing? DataProcessing => _processing ?? _inner.DataProcessing;
 
     public override Spectrum GetSpectrum(int index, bool getBinaryData = false)
     {
@@ -295,6 +299,50 @@ internal sealed class MarsSpectrumList : SpectrumListBase
 
         worker.Corrected++;
         for (int i = 0; i < peaks; i++) mz.Data[i] = corrected[i];
+
+        // These three restate values from the array that has just changed.
+        ReadOnlySpan<double> original = worker.Record.MzArray.AsSpan(0, peaks);
+        Shift(spectrum.Params, CVID.MS_base_peak_m_z, original, corrected);
+        Shift(spectrum.Params, CVID.MS_lowest_observed_m_z, original, corrected);
+        Shift(spectrum.Params, CVID.MS_highest_observed_m_z, original, corrected);
+
+        // A spectrum or array can name a history of its own in place of the list's. Either
+        // would now be out of date, so they take the list's, which records this correction.
+        spectrum.DataProcessing = null;
+        mz.DataProcessing = null;
+    }
+
+    /// <summary>
+    /// Moves an m/z cvParam by the correction its nearest peak was given, if it is there.
+    /// </summary>
+    /// <remarks>
+    /// Moved rather than recomputed from the corrected array. A vendor's base peak comes from
+    /// the scan header and need not be exactly a stored peak, so recomputing could change which
+    /// peak it names. When it is exactly one, this gives exactly that peak's corrected value.
+    /// </remarks>
+    private static void Shift(
+        ParamContainer container, CVID term, ReadOnlySpan<double> original, ReadOnlySpan<double> corrected)
+    {
+        foreach (CVParam param in container.CVParams)
+        {
+            if (param.Cvid != term) continue;
+            if (!double.TryParse(param.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
+                return;
+
+            int nearest = original.BinarySearch(value);
+            if (nearest < 0)
+            {
+                nearest = Math.Min(~nearest, original.Length - 1);
+                if (nearest > 0 && value - original[nearest - 1] < original[nearest] - value) nearest--;
+            }
+
+            // Values are written to 12 decimals, so a stored peak can come back a hair off.
+            double moved = Math.Abs(original[nearest] - value) < 1e-9
+                ? corrected[nearest]
+                : value + (corrected[nearest] - original[nearest]);
+            param.Value = moved.ToString("R", CultureInfo.InvariantCulture);
+            return;
+        }
     }
 
     /// <summary>Copies what MARS's features are computed from out of a pwiz spectrum.</summary>

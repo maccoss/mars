@@ -236,7 +236,7 @@ identifiers on every push.
 | Windows on Arm | Runs the win-x64 build under emulation; a `.raw` read that way on a Stellar run gave the same status log temperatures as the vendor SDK |
 | arm64 | Not built: every vendor reader is x64 only. The build refuses an arm64 runtime identifier |
 
-Vendor reading and the non-mzML outputs are a separate axis, because they need a build made
+Vendor reading and writing corrected files are a separate axis, because they need a build made
 against pwiz-sharp. All six runtime identifiers publish and run with them; the gaps are that
 **Sciex is Windows-only**, because its SDK is, and **mzMLb is x64-only**, because the HDF5
 library it needs is published for x64 alone. Thermo and Bruker reading, and mzML and mzXML
@@ -314,7 +314,7 @@ mars apply --model corrected/mars_model.json --mzml-dir more-runs/ \
 mars verify runs/one.mzML
 ```
 
-Round-trips the file applying a **null correction**, then checks the result decodes to
+Writes the file back without correcting it, then checks the result decodes to
 bit-identical m/z and intensity arrays with a valid index and checksum. Run this first if
 a corrected file misbehaves downstream: it separates a file-format problem from a model
 problem, and those have very different fixes.
@@ -330,17 +330,16 @@ problem, and those have very different fixes.
 
 | Write | Notes |
 |---|---|
-| `mzML` (default) | The input byte for byte, except the m/z arrays that changed |
+| `mzML` (default) | Indexed. Records MARS and its version in the processing history |
 | `mzXML` | Cannot express ion mobility or some isolation-window terms |
 | `mzMLb` | mzML in HDF5; roughly half the size. x64 only |
 | `mgf` | MS2 peak lists only - no MS1, no chromatograms, no scan metadata |
 
-Vendor formats and the non-mzML outputs come from
-[pwiz-sharp](https://github.com/ProteoWizard/pwiz/pull/4178), the .NET port of the ProteoWizard
-core. Released binaries carry the vendor SDKs, so a download opens a `.raw` with nothing else
-installed; `mars --version` reports what the binary in front of you actually has. A MARS built
-without pwiz reads and writes mzML exactly as before, and says so when asked for anything else
-- see [the CLI reference](docs/cli-reference.md#input-formats).
+Vendor formats are read, and every output is written, by
+[ProteoWizard](https://github.com/ProteoWizard/pwiz). Released binaries carry the vendor SDKs, so a download opens a `.raw` with nothing else
+installed; `mars --version` reports what the binary in front of you actually has. What a
+corrected file contains and what is recorded in it is in
+[docs/mzml-output.md](docs/mzml-output.md). For the formats themselves see [the CLI reference](docs/cli-reference.md#input-formats).
 
 Once pwiz-sharp merges upstream, MARS will stop shipping its own copies on Windows and use the
 SDKs an installed Skyline-daily, Skyline or msconvert already provides - in that order, and
@@ -415,7 +414,7 @@ spectra are the same. Use mzML or mzXML where a checksum has to match.
 | [docs/spectral-libraries.md](docs/spectral-libraries.md) | Library sources and choosing a tolerance |
 | [docs/qc-report.md](docs/qc-report.md) | How to read the QC figures |
 | [docs/model.md](docs/model.md) | The gradient boosted trees, in depth |
-| [docs/mzml-passthrough.md](docs/mzml-passthrough.md) | How output files are written |
+| [docs/mzml-output.md](docs/mzml-output.md) | How output files are written |
 | [docs/architecture.md](docs/architecture.md) | A map of the code, for anyone modifying it |
 | [docs/python-parity.md](docs/python-parity.md) | How this is verified against the Python implementation |
 | [docs/dotnet-port-spec.md](docs/dotnet-port-spec.md) | Port specification, acceptance gates, measured results |

@@ -206,29 +206,17 @@ accumulates for a fixed period.
 
 `calibrate` and `apply` write mzML by default. `--output-format` selects another.
 
-| `--output-format` | Written by | Notes |
-|---|---|---|
-| `mzML` (default) | MARS, or pwiz | Spliced when the input is mzML; built when it is a vendor file |
-| `mzXML` | pwiz | Cannot express ion mobility or some isolation-window terms |
-| `mzMLb` | pwiz | mzML in an HDF5 container; roughly half the size |
-| `mgf` | pwiz | MS2 peak lists only - no MS1, no chromatograms, no scan metadata |
+| `--output-format` | Notes |
+|---|---|
+| `mzML` (default) | Indexed |
+| `mzXML` | Cannot express ion mobility or some isolation-window terms |
+| `mzMLb` | mzML in an HDF5 container; roughly half the size |
+| `mgf` | MS2 peak lists only - no MS1, no chromatograms, no scan metadata |
 
-Two different writers sit behind this, and which one runs depends only on the format.
-
-**mzML is spliced when there is something to splice.** MARS copies the input and replaces
-only the m/z arrays it corrected, so everything else is identical by construction rather than
-by care. That is the whole of [the passthrough contract](mzml-passthrough.md), and it is why
-mzML is the default.
-
-Splicing needs an mzML to copy. Reading a `.raw` and writing mzML has nothing to splice into,
-so that file is built by pwiz like any other format - the guarantee applies to mzML in and
-mzML out, and is not pretended at otherwise.
-
-**Everything else is built.** There is no input of that format to splice into, so the file is
-serialized from scratch by [pwiz-sharp](https://github.com/ProteoWizard/pwiz/pull/4178) - the
-same code msconvert uses, which is also what wrote the mzML MARS is reading. Both paths run
-the same correction over the same values: writing one file both ways and diffing them with
-`mars compare` finds no difference across 82 million peaks.
+All of them are written by [ProteoWizard](https://github.com/ProteoWizard/pwiz), the code behind
+msconvert, and carry the same corrected values. mzML, mzMLb and mzXML also record MARS, its version
+and the calibration step in the file's processing history; see
+[mzML output](mzml-output.md#provenance).
 
 The binary encoding is read from the input and matched, per array, so a 64-bit zlib input
 produces a 64-bit zlib output. Left to its own defaults pwiz writes 64-bit **uncompressed**,
@@ -305,7 +293,7 @@ reads:  .mzML, .raw, .wiff, .wiff2, .d, .tdf, .tsf, .baf
 writes: mzML, mzXML, mzMLb, mgf
 ```
 
-A build made without pwiz says `reads: .mzML` and `writes: mzML`. MARS is not built for
+A build made without pwiz reads `.mzML` and writes nothing. MARS is not built for
 arm64: the build refuses an arm64 runtime identifier, since every vendor reader is x64 only.
 Run the x64 build under emulation on Windows on Arm or Apple silicon.
 The list is what the binary can do here, not what it recognizes the name of - a `.lcd` is
@@ -321,8 +309,8 @@ in the repository's classic layout. It needs the **.NET 10 SDK** the way any MAR
 dotnet build -c Release -p:PwizDir=/path/to/pwiz -p:IAgreeToVendorLicenses=true
 ```
 
-Without one, MARS still compiles, but reads and writes only mzML and refuses the rest with an
-explanatory error. It also cannot read a run's temperatures from its status log, which is
+Without one, MARS still compiles, but it reads only mzML and cannot write a corrected file in any
+format: `apply`, `verify` and a `calibrate` that writes stop at the start with an error saying so. It also cannot read a run's temperatures from its status log, which is
 only reachable through the Thermo reader.
 
 `mars apply --validate` checks an mzML index and its SHA-1 footer. The other formats have
@@ -525,9 +513,8 @@ ago is not obviously applicable today. `mars qc` on the new files will say.
 
 ## `mars verify`
 
-Round-trips a file through the passthrough writer applying a **null** correction - decode
-and re-encode every m/z array without changing a value - then checks the result is
-equivalent to the input.
+Reads a file and writes it again through the same writer a corrected file goes through, changing
+no value, then checks the result is equivalent to the input.
 
 ```bash
 mars verify runs/one.mzML
@@ -565,7 +552,7 @@ mars compare original.mzML corrected/original-mars.mzML
 Use this rather than `cmp`. Byte comparison is meaningless here: two zlib implementations
 produce different compressed bytes for identical data, so MARS's output is not
 byte-identical across platforms even when every decoded value matches. That is
-[documented behaviour](mzml-passthrough.md#binary-arrays), not a defect.
+[documented behaviour](mzml-output.md#binary-arrays), not a defect.
 
 ## Global
 

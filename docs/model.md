@@ -268,7 +268,7 @@ match to every printed digit across thread counts.
 
 The one thing that is *not* bit-identical is the compressed bytes of the output file:
 different platforms ship different zlib builds. Decoded values are identical. Use
-`mars compare`, not `cmp`. See [mzML passthrough](mzml-passthrough.md#binary-arrays).
+`mars compare`, not `cmp`. See [mzML output](mzml-output.md#binary-arrays).
 
 ## Cross-validation
 

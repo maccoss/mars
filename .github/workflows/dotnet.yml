@@ -159,8 +159,8 @@ jobs:
           echo "$capabilities"
 
           # --version reports what THIS binary carries. A build that silently missed
-          # pwiz-sharp still compiles, still runs, and still writes mzML, so without a check
-          # here the job would go green having proved nothing.
+          # pwiz-sharp still compiles and still runs, so without a check here the job would go
+          # green having proved nothing.
           for expected in .raw .d .wiff2 mzXML mzMLb mgf; do
             if ! echo "$capabilities" | grep -qF -- "$expected"; then
               echo "::error::$expected missing - this build did not pick up pwiz-sharp"
@@ -252,6 +252,9 @@ jobs:
       # MARS writes m/z values into files that get reprocessed and compared, so identical
       # input must give a bit-identical output at any thread count. Broken out as its own
       # job so a failure here is unmistakable rather than one line in a long test log.
+      #
+      # This build has no pwiz, so it covers training. The written file is checked the same way
+      # by MzMLOutputTest in the vendor job, since pwiz does the writing.
       - name: Same input, same bytes, any thread count
         working-directory: dotnet
         run: dotnet test --no-build -c Release --filter "FullyQualifiedName~Deterministic"

@@ -52,7 +52,7 @@ touch a stream.
                        MzCalibrator                   QcHtmlReport
                             |                          QcReport
                             v
-                     SpectrumCorrector  ---->  MzMLWriter (byte splice)
+                     SpectrumCorrector  ---->  MARS.Pwiz (pwiz writer)
                                                         |
                                                         v
                                               {input}-mars.mzML
@@ -79,18 +79,19 @@ features need. Buffers are pooled and reused between spectra.
 
 ## The pwiz path
 
-`MARS.Pwiz` is where every format that is not mzML enters or leaves. It is **optional**:
-pwiz-sharp has no package feed, so the reference points at an external checkout and the project
-compiles either way. Without one, `MARS_NO_PWIZ` drops the backend, `PwizOutput` reports itself
-unavailable, and MARS reads and writes mzML exactly as it always has. That is the same shape
-pwiz's own vendor projects use for their SDKs.
+`MARS.Pwiz` is where vendor files come in and where every corrected file goes out, mzML included.
+ProteoWizard has no package feed, so the reference points at an external checkout. The code still
+compiles without one - `MARS_NO_PWIZ` drops the backend, which is how the cross-platform CI job
+checks everything else - but that build can neither open a vendor file nor write a corrected one,
+and says so before doing any work.
 
 | Type | Does |
 |---|---|
 | `SpectrumSources` | Picks a reader from the path: mzML to `MARS.IO`, everything else to pwiz |
 | `PwizSpectrumSource` | Vendor formats in, as `SpectrumRecord` - the same type the mzML reader yields |
 | `MarsSpectrumList` | A pwiz `SpectrumList` that applies the correction as spectra are pulled through |
-| `PwizWriteBackend` | mzXML, mzMLb and mgf out, and mzML when the input was a vendor file |
+| `PwizWriteBackend` | Every output format |
+| `Provenance` | Records MARS, its version and the calibration step in the output |
 | `VendorReaders` | Registers the vendor readers with pwiz's dispatcher, from a module initializer |
 | `MzMLEncoding` | Reads the input's binary encoding so the output matches it |
 
@@ -100,9 +101,8 @@ Three things about it are load-bearing:
 the model consume `SpectrumRecord` and neither know nor care which reader produced it, so
 `MARS.Core` depends on neither `MARS.IO` nor `MARS.Pwiz`.
 
-**The correction is applied identically on both paths.** `MarsSpectrumList` calls the same
-`SpectrumCorrector` the byte-splice writer does. Writing one file both ways and diffing with
-`mars compare` found no difference across 82,349,582 peaks.
+**The correction does not depend on the format.** `MarsSpectrumList` sits between the reader and
+whichever writer was asked for, so all of them get the same values.
 
 **Ion mobility is collapsed, not modelled.** pwiz is asked to combine each TIMS frame's
 mobility scans into one spectrum per isolation window, on read and on write. Uncombined, a
@@ -111,19 +111,18 @@ MARS's features are computed from the peaks surrounding a match.
 
 ## The mzML path
 
-The one design decision that shapes everything else: **MARS does not parse mzML into a
-document and write it back out.** It scans for spectrum elements, decodes only the binary
-arrays it needs, and splices corrected arrays into a byte-for-byte copy of the input.
+MARS reads mzML itself and writes it through pwiz. Reading is a pass over every MS2 spectrum that
+needs two arrays and a few cvParams from each, and scanning for exactly those is much faster than
+building the full document.
 
 - `MzMLSpanScanner` walks the file finding element boundaries without building a tree.
 - `MzMLSpectrumParser` pulls out the cvParams and binary arrays for one spectrum.
 - `MzMLBinaryCodec` does base64 and zlib.
-- `MzMLWriter` copies input bytes through, substituting re-encoded m/z arrays and fixing up
-  the index offsets and checksum.
+- `MzMLTrailerStream` sits under pwiz's writer and corrects the two numbers it gets wrong in the
+  trailer.
+- `MzMLValidator` checks an index and checksum.
 
-Consequences, good and bad, are in [mzML passthrough](mzml-passthrough.md). The short
-version: an entire class of "MARS broke my file" problems cannot happen, because the bytes
-MARS did not mean to change are the input's bytes.
+What the output contains, and what is recorded in it, is in [mzML output](mzml-output.md).
 
 ## Library readers
 
@@ -209,7 +208,7 @@ than it was, now that the PRISM path - the recommended one - can also be parquet
   absolute difference zero. Frozen as a digest per file in [`parity/`](../parity/README.md),
   which is what a matcher change is checked against now. See [parity](python-parity.md) for how
   it was made. This is stronger evidence than unit tests with invented expected values.
-- **mzML passthrough** is covered by round-trip tests and by `mars verify` on real files.
+- **Writing mzML** is covered by round-trip tests and by `mars verify` on real files.
 - **The vendored boosting code** is hash-guarded against upstream and bit-identity-checked.
 
 The thinnest areas, in rough order of risk: the managed SQLite reader and the `.blib` path

@@ -356,6 +356,10 @@ propagating `NaN`. A debug assertion in `MARS.Core` enforces this.
 
 ### 5.1 `MARS.IO` — mzML passthrough
 
+> Superseded after 26.7.0. MARS no longer has an mzML writer of its own; every format is written
+> by pwiz. [mzml-output.md](mzml-output.md) describes what is written now. This section is the
+> record of what the port specified.
+
 Implements the passthrough contract already established by the Python version. The
 non-negotiable rules, all of which are load-bearing for downstream tool compatibility:
 
@@ -1167,21 +1171,17 @@ Still open after the port:
    `<dataProcessing>` entry naming MARS and its version is standard practice and makes
    corrected files self-describing. It does perturb byte offsets, but the index is
    regenerated anyway. Recommend yes.
-   *Not implemented, deliberately.* Neither implementation records anything, so a
-   corrected file is indistinguishable from an uncorrected one except by its contents.
-   It should be added, but not in the same change as the passthrough: every other
-   modification MARS makes is confined to a `<binary>` element inside a spectrum, and
-   this one would edit `<dataProcessingList>` in the file header, which is the one region
-   the passthrough currently guarantees it never touches. Worth doing as its own change,
-   with its own round-trip test, once the passthrough has been through Gate D.
+   *Done after 26.7.0*, together with retiring the byte-splice writer described in section 5.1:
+   mzML is now written by pwiz, and the header names MARS, its version and the calibration step.
+   See [mzml-output.md](mzml-output.md#provenance).
 3. **Should the model be embedded in the output?** A corrected file that carries the
    model that produced it is fully reproducible. Probably as a `<userParam>` reference
    to a sidecar rather than inline.
    *Not implemented.* Half of it is already there: the model is a versioned, readable
    JSON file recording the format version, MARS version, ordered feature names, every
    hyperparameter, the acquisition-time offset, the flat node arrays and the training
-   row counts. What is missing is the pointer from the mzML back to it, which is the
-   same header-splicing problem as question 2 and should be settled with it.
+   row counts. What is missing is the pointer from the mzML back to it, which could go
+   beside the calibration step question 2 added.
 4. **Centroider language.** Now that all of pwiz is going managed, the sparse
    deconvolution and non-negative LASSO centroider should presumably also target C#
    rather than Rust. Out of scope here, but it is the same toolchain decision and

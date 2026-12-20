@@ -2,10 +2,13 @@
 
 using System;
 using System.IO;
+using MARS.IO;
 using Pwiz.Data.Common.Cv;
 using Pwiz.Data.MsData;
 using Pwiz.Data.MsData.Encoding;
+using Pwiz.Data.MsData.Processing;
 using Pwiz.Data.MsData.Readers;
+using Pwiz.Data.MsData.Spectra;
 
 namespace MARS.Pwiz;
 
@@ -32,10 +35,25 @@ internal static class PwizWriteBackend
         // matched and modelled. Reading a frame one way and writing it another would put
         // corrections on spectra the model never saw.
         ReaderList.Default.Read(
-            request.InputPath, msd, new ReaderConfig { CombineIonMobilitySpectra = true });
+            request.InputPath, msd, new ReaderConfig
+            {
+                CombineIonMobilitySpectra = true,
+
+                // Applies to an mzML input, whose arrays have to be inflated. Order and values
+                // do not depend on it.
+                MzmlDecodeThreads = request.Threads <= 0 ? Environment.ProcessorCount : request.Threads,
+            });
 
         if (msd.Run.SpectrumList is null)
             throw new InvalidDataException($"No spectra in {request.InputPath}.");
+
+        Provenance.DescribeSource(msd, request.InputPath);
+
+        // Without a model nothing is corrected, so there is nothing of MARS's to record: pwiz
+        // has already recorded that it read and wrote the file.
+        DataProcessing? processing = request.Calibrator is null
+            ? msd.Run.SpectrumList.DataProcessing
+            : Provenance.Record(msd, request.InputPath, CentroidsProfile(msd.Run.SpectrumList));
 
         var mars = new MarsSpectrumList(
             msd.Run.SpectrumList,
@@ -43,16 +61,30 @@ internal static class PwizWriteBackend
             request.Options,
             request.AcquisitionStartTime,
             request.Temperatures,
-            request.Threads);
+            request.Threads,
+            processing);
 
         msd.Run.SpectrumList = mars;
 
-        MSDataFile.Write(msd, request.OutputPath, new WriteConfig
+        var config = new WriteConfig
         {
             Format = FormatOf(request.Format),
             Indexed = true,
             EncoderConfig = EncoderFor(request.Encoding),
-        });
+        };
+
+        if (request.Format == MarsOutputFormat.MzML)
+        {
+            using FileStream file = File.Create(request.OutputPath, 1 << 20);
+            using var output = new MzMLTrailerStream(file);
+            MSDataFile.Write(msd, output, config);
+            output.Complete();
+        }
+        else
+        {
+            // By path, because mzMLb is an HDF5 container and cannot be written to a stream.
+            MSDataFile.Write(msd, request.OutputPath, config);
+        }
 
         return new PwizWriteResult
         {
@@ -66,9 +98,32 @@ internal static class PwizWriteBackend
         };
     }
 
+    /// <summary>How many spectra to look at when deciding whether a run has profile data.</summary>
+    private const int ProfileProbe = 200;
+
+    /// <summary>
+    /// Whether <see cref="MarsSpectrumList"/> will have the vendor centroid any of this run.
+    /// </summary>
+    /// <remarks>
+    /// Asked before the write, because the processing history goes in the header. A scan type
+    /// is stored one way or the other for a whole acquisition, so the first couple of hundred
+    /// spectra, which cover many cycles, stand for the rest.
+    /// </remarks>
+    private static bool CentroidsProfile(ISpectrumList spectra)
+    {
+        if (spectra is not IVendorCentroidingSpectrumList) return false;
+
+        for (int i = 0; i < Math.Min(ProfileProbe, spectra.Count); i++)
+        {
+            if (spectra.GetSpectrum(i, getBinaryData: false).Params.HasCVParam(CVID.MS_profile_spectrum))
+                return true;
+        }
+
+        return false;
+    }
+
     private static WriteFormat FormatOf(MarsOutputFormat format) => format switch
     {
-        // Reached only when the input was a vendor file: an mzML input is spliced instead.
         MarsOutputFormat.MzML => WriteFormat.Mzml,
         MarsOutputFormat.MzXml => WriteFormat.MzXml,
         MarsOutputFormat.MzMLb => WriteFormat.MzMLb,

@@ -9,10 +9,7 @@ namespace MARS.IO;
 /// Reads spectra from an mzML, which is what MARS has always done.
 /// </summary>
 /// <remarks>
-/// A thin adapter over <see cref="MzMLFile"/>. It also carries the
-/// <see cref="MzMLFileInfo"/>, because writing mzML needs it: MARS produces mzML by splicing
-/// corrected bytes into a copy of the input, and that needs the byte offsets this inspection
-/// found.
+/// A thin adapter over <see cref="MzMLFile"/>.
 /// </remarks>
 public sealed class MzMLSpectrumSource : ISpectrumSource
 {
@@ -27,7 +24,7 @@ public sealed class MzMLSpectrumSource : ISpectrumSource
     {
     }
 
-    /// <summary>The inspection result, for the byte-splice writer.</summary>
+    /// <summary>What inspecting the file found.</summary>
     public MzMLFileInfo Info { get; }
 
     public string Path => Info.Path;

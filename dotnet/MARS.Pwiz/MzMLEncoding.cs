@@ -55,9 +55,7 @@ public readonly struct SpectrumEncoding
 /// <para>
 /// Read per array, not per file, because m/z is commonly 64-bit where intensity is 32-bit and
 /// the compression can differ between two arrays of one spectrum. This is still a
-/// simplification of what MARS's own writer does: the byte-splice reads the encoding of every
-/// array it rewrites, whereas pwiz's config is global with per-array overrides, so a file
-/// whose encoding varies from spectrum to spectrum cannot be reproduced exactly. Such a file
+/// simplification: pwiz's config is global with per-array overrides, so a file whose encoding varies from spectrum to spectrum cannot be reproduced exactly. Such a file
 /// is unusual - a converter picks an encoding and holds it - and the first spectrum carrying
 /// both arrays is taken as representative.
 /// </para>

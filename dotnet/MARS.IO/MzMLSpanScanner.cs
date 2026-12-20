@@ -20,10 +20,8 @@ internal enum MzMLRegionKind
 /// <summary>
 /// Walks an mzML file as a sequence of regions.
 /// <para>
-/// Everything that is not a spectrum or chromatogram comes back as a gap the caller copies
-/// verbatim, which is what makes the passthrough contract hold by construction: anything
-/// MARS does not deliberately replace is byte-identical to the input, including attribute
-/// order, whitespace, namespace declarations and every cvParam.
+/// Everything that is not a spectrum or chromatogram comes back as a gap, which a caller
+/// reading spectra skips.
 /// </para>
 /// <para>
 /// Memory is bounded by the largest single element rather than by the file. A long stretch

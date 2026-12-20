@@ -29,12 +29,10 @@ public readonly struct BinaryArrayEncoding
 }
 
 /// <summary>
-/// Decodes and re-encodes mzML binary data arrays.
+/// Decodes mzML binary data arrays.
 /// <para>
 /// Encoding is read per ARRAY, never per spectrum: m/z is typically 64-bit while intensity
 /// is often 32-bit, and compression can differ between two arrays of the same spectrum.
-/// A modified array is always re-encoded with exactly the precision and compression it was
-/// decoded with.
 /// </para>
 /// </summary>
 public static class MzMLBinaryCodec
@@ -93,52 +91,6 @@ public static class MzMLBinaryCodec
         return count;
     }
 
-    /// <summary>
-    /// Encodes values back to base64 with the same precision and compression, writing UTF-8
-    /// base64 into <paramref name="base64Utf8"/>. Returns the base64 CHARACTER count, which
-    /// is what the encodedLength attribute records.
-    /// </summary>
-    public static int Encode(
-        ReadOnlySpan<double> values,
-        BinaryArrayEncoding encoding,
-        ref byte[] rawScratch,
-        ref byte[] deflateScratch,
-        ref byte[] base64Utf8)
-    {
-        int bytesPerValue = encoding.Is64Bit ? 8 : 4;
-        int rawLength = values.Length * bytesPerValue;
-        if (rawScratch.Length < rawLength) rawScratch = new byte[Math.Max(rawLength, 4096)];
-
-        if (encoding.Is64Bit)
-        {
-            values.CopyTo(MemoryMarshal.Cast<byte, double>(rawScratch.AsSpan(0, rawLength)));
-        }
-        else
-        {
-            Span<float> destination = MemoryMarshal.Cast<byte, float>(rawScratch.AsSpan(0, rawLength));
-            for (int i = 0; i < values.Length; i++) destination[i] = (float)values[i];
-        }
-
-        byte[] payload = rawScratch;
-        int payloadLength = rawLength;
-
-        if (encoding.Zlib)
-        {
-            payloadLength = Deflate(rawScratch, rawLength, ref deflateScratch);
-            payload = deflateScratch;
-        }
-
-        int base64Length = Base64.GetMaxEncodedToUtf8Length(payloadLength);
-        if (base64Utf8.Length < base64Length) base64Utf8 = new byte[Math.Max(base64Length, 4096)];
-
-        System.Buffers.OperationStatus status = Base64.EncodeToUtf8(
-            payload.AsSpan(0, payloadLength), base64Utf8, out _, out int written, isFinalBlock: true);
-        if (status != System.Buffers.OperationStatus.Done)
-            throw new InvalidDataException($"base64 encoding failed with status {status}.");
-
-        return written;
-    }
-
     private static int DecodeBase64(ReadOnlySpan<byte> base64Utf8, ref byte[] destination)
     {
         int maxLength = (base64Utf8.Length / 4 * 3) + 3;
@@ -175,19 +127,5 @@ public static class MzMLBinaryCodec
         }
 
         return total;
-    }
-
-    private static int Deflate(byte[] source, int length, ref byte[] destination)
-    {
-        using var output = new MemoryStream(Math.Max(length / 2, 256));
-        using (var zlib = new ZLibStream(output, CompressionLevel.Optimal, leaveOpen: true))
-        {
-            zlib.Write(source, 0, length);
-        }
-
-        int compressed = (int)output.Length;
-        if (destination.Length < compressed) destination = new byte[Math.Max(compressed, 4096)];
-        output.GetBuffer().AsSpan(0, compressed).CopyTo(destination);
-        return compressed;
     }
 }

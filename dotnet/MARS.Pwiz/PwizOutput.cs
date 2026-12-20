@@ -9,7 +9,7 @@ namespace MARS.Pwiz;
 /// <summary>An output format MARS can write.</summary>
 public enum MarsOutputFormat
 {
-    /// <summary>mzML. MARS writes this itself, by splicing bytes into a copy of the input.</summary>
+    /// <summary>Indexed mzML, through pwiz.</summary>
     MzML,
 
     /// <summary>mzXML 3.2, through pwiz.</summary>
@@ -87,25 +87,16 @@ public sealed class PwizWriteRequest
 }
 
 /// <summary>
-/// Writes MARS-corrected spectra in the formats pwiz can serialize.
+/// Writes MARS-corrected spectra, through pwiz.
 /// </summary>
 /// <remarks>
-/// <para>
-/// mzML normally does not come through here: when the input is itself an mzML, MARS writes it
-/// by splicing corrected bytes into a copy, which keeps every byte it did not change identical
-/// by construction (docs/mzml-passthrough.md). Splicing needs an input to copy, so mzML
-/// written from a vendor file does come through here - there is nothing to splice into, and
-/// the file has to be built. Deciding between the two is the caller's job; see
-/// <c>CorrectedFileWriter</c>.
-/// </para>
-/// <para>
-/// When MARS is built without a pwiz-sharp checkout, <see cref="Available"/> is false and
-/// <see cref="Write"/> throws. Everything else about MARS is unaffected.
-/// </para>
+/// MARS is always built with pwiz. <see cref="Available"/> is false only where the code was
+/// compiled without a checkout, as the cross-platform CI build does, and then
+/// <see cref="Write"/> throws.
 /// </remarks>
 public static partial class PwizOutput
 {
-    /// <summary>Whether this build can write the pwiz-backed formats.</summary>
+    /// <summary>Whether this build can write a corrected file at all.</summary>
     public static bool Available =>
 #if MARS_NO_PWIZ
         false;
@@ -114,7 +105,7 @@ public static partial class PwizOutput
 #endif
 
     /// <summary>
-    /// The formats this build can write here, mzML included.
+    /// The formats this build can write. None without pwiz.
     /// </summary>
     /// <remarks>
     /// mzMLb is dropped on anything but x64: it is HDF5, and the native library that writes it
@@ -125,7 +116,7 @@ public static partial class PwizOutput
     {
         get
         {
-            if (!Available) return new[] { MarsOutputFormat.MzML };
+            if (!Available) return Array.Empty<MarsOutputFormat>();
 
             var formats = new List<MarsOutputFormat>
             {
@@ -221,13 +212,14 @@ public static partial class PwizOutput
 #endif
     }
 
-    private static void RequireAvailable(MarsOutputFormat format)
+    /// <summary>Throws when this build has no writer, saying how to get one.</summary>
+    /// <exception cref="NotSupportedException">This build was compiled without pwiz.</exception>
+    public static void RequireAvailable(MarsOutputFormat format)
     {
         if (Available) return;
 
         throw new NotSupportedException(
-            $"This build of MARS cannot write {Name(format)}: it was built without a pwiz-sharp "
-            + "checkout. Rebuild with -p:PwizSharpDir=<path>/pwiz/pwiz-sharp, or write mzML, "
-            + "which MARS writes itself.");
+            $"This build of MARS cannot write {Name(format)}: it was built without ProteoWizard. "
+            + "Rebuild with -p:PwizDir=<path>/pwiz -p:IAgreeToVendorLicenses=true.");
     }
 }
