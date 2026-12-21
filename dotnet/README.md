@@ -4,7 +4,7 @@ C# port of MARS (Mass Accuracy Recalibration System). This file covers the sourc
 using the tool, start at the [top-level README](../README.md).
 
 - [Algorithm](../docs/algorithm.md) - what MARS computes and why
-- [mzML passthrough](../docs/mzml-passthrough.md) - how output files are written
+- [mzML output](../docs/mzml-output.md) - how output files are written
 - [Port specification](../docs/dotnet-port-spec.md) - design, acceptance gates, and what the
   port found in the Python implementation
 
@@ -44,7 +44,7 @@ rather than `Microsoft.Data.Sqlite`, so that path adds no native code of its own
 mars calibrate   Learn a calibration from library matches and write corrected mzML
 mars apply       Apply an existing model to more files
 mars qc          Report mass accuracy without training or writing
-mars verify      Round-trip a file with a null correction and check it
+mars verify      Write a file back uncorrected and check it
 mars compare     Compare two mzML files on decoded values
 ```
 
@@ -70,7 +70,7 @@ Writes `{input}-mars.mzML` per file, plus `mars_model.json` and `mars_qc_summary
 mars verify raw/run.mzML
 ```
 
-Round-trips the file through the writer applying a null correction, then checks that the
+Writes the file back without correcting it, then checks that the
 result decodes to bit-identical m/z and intensity arrays, that every index offset lands
 on the element it names, and that the SHA-1 checksum validates. This isolates the
 file-format work from the science; run it first when something looks wrong.
@@ -80,7 +80,7 @@ file-format work from the science; run it first when something looks wrong.
 | Project | Contents |
 |---|---|
 | `MARS.Core` | Domain types, fragment matching, feature extraction, the calibration model, correction |
-| `MARS.IO` | mzML passthrough reader/writer, library readers, managed SQLite |
+| `MARS.IO` | mzML reader, library readers, managed SQLite |
 | `MARS.OspreyML` | Compiles the vendored Osprey.ML sources |
 | `MARS` | CLI |
 | `MARS.Test` | Unit and contract tests |

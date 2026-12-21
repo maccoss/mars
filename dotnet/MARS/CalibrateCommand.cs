@@ -111,6 +111,15 @@ public static class CalibrateCommand
 
         args.RejectUnknown();
 
+        // Found out now rather than after training. Reporting alone needs no writer.
+        if (!noRecalibrate) PwizOutput.RequireAvailable(outputFormat);
+
+        // Also now: a wrong index would only stop the write, after the whole training run.
+        if (!noRecalibrate)
+        {
+            foreach (string file in mzmlFiles) PwizOutput.RequireUsableIndex(file);
+        }
+
         Log.Info($"Found {mzmlFiles.Count} mzML file(s) to process");
 
         // Checked before any file is opened: otherwise the fit would refuse it only after
@@ -899,9 +908,7 @@ public static class CalibrateCommand
                                          Ion trap MS2 only.
 
             Matching:
-                  --output-format <fmt>  mzML (default), mzXML, mzMLb or mgf. mzML is
-                                         written by splicing the input; the rest are
-                                         built through pwiz
+                  --output-format <fmt>  mzML (default), mzXML, mzMLb or mgf
                   --resolution <mode>    unit, hram or auto (default auto: read the mass
                                          analyzer from the mzML and pick the tolerance
                                          and the QC report's units to match)
@@ -969,30 +976,5 @@ public static class CalibrateCommand
                                          logical processor)
               -v, --verbose              Verbose output
             """);
-    }
-}
-
-/// <summary>Adapts the calibrator to the writer's per-worker transform contract.</summary>
-internal sealed class CalibratingTransform : IMzTransform
-{
-    private readonly SpectrumCorrector _corrector;
-    private readonly TemperatureSet? _temperatures;
-    private readonly CorrectionWorkspace _workspace = new();
-
-    public CalibratingTransform(MzCalibrator calibrator, CorrectionOptions options, TemperatureSet? temperatures)
-    {
-        _corrector = new SpectrumCorrector(calibrator, options);
-        _temperatures = temperatures;
-    }
-
-    public MzTransformResult Transform(SpectrumRecord spectrum, Span<double> corrected)
-    {
-        SpectrumCorrectionResult result = _corrector.Correct(spectrum, _temperatures, _workspace, corrected);
-        return new MzTransformResult
-        {
-            Rewrite = result.Corrected,
-            MonotonicityFixes = result.MonotonicityFixes,
-            Reverted = result.Reverted,
-        };
     }
 }

@@ -208,7 +208,7 @@ jobs:
           "$bin" verify --help > /dev/null
           "$bin" qc --help > /dev/null
 
-          # A build that silently missed pwiz-sharp compiles, runs and writes mzML, so it
+          # A build that silently missed pwiz-sharp compiles and runs, so it
           # would pass everything above having shipped none of the vendor support. --version
           # reports what this binary actually carries.
           capabilities=$("$bin" --version)

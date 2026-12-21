@@ -20,18 +20,13 @@ public sealed class BinaryArrayLocation
 
     public bool IsIntensityArray;
 
-    /// <summary>Offset of the encodedLength attribute's value, or -1 when absent.</summary>
-    public int EncodedLengthStart = -1;
-
-    public int EncodedLengthLength;
-
     /// <summary>Offset of the text inside the binary element, or -1 for an empty element.</summary>
     public int BinaryTextStart = -1;
 
     public int BinaryTextLength;
 }
 
-/// <summary>Everything MARS needs from one spectrum, plus the byte ranges to splice.</summary>
+/// <summary>Everything MARS needs from one spectrum, plus where its arrays are.</summary>
 public sealed class ParsedSpectrum
 {
     public readonly SpectrumRecord Record = new();
@@ -254,10 +249,10 @@ public static class MzMLSpectrumParser
     }
 
     /// <summary>
-    /// Finds the byte ranges of each binaryDataArray's encodedLength value and binary text.
+    /// Finds the byte range of each binaryDataArray's binary text.
     /// <para>
     /// This is a byte scan rather than another XmlReader pass because XmlReader reports
-    /// line and character positions, not byte offsets, and the writer splices bytes. Tag
+    /// line and character positions, not byte offsets, and decoding wants bytes. Tag
     /// delimiters cannot appear unescaped inside attribute values or base64 content, so
     /// scanning for them inside a single spectrum element is unambiguous.
     /// </para>
@@ -266,7 +261,6 @@ public static class MzMLSpectrumParser
     {
         var span = new ReadOnlySpan<byte>(buffer, start, length);
         ReadOnlySpan<byte> arrayTag = "<binaryDataArray"u8;
-        ReadOnlySpan<byte> encodedLengthAttr = "encodedLength=\""u8;
         ReadOnlySpan<byte> binaryOpen = "<binary>"u8;
         ReadOnlySpan<byte> binaryClose = "</binary>"u8;
         ReadOnlySpan<byte> binaryEmpty = "<binary/>"u8;
@@ -291,18 +285,6 @@ public static class MzMLSpectrumParser
 
             int tagEnd = IndexOf(span, ">"u8, after);
             if (tagEnd < 0) break;
-
-            int attr = IndexOf(span[..tagEnd], encodedLengthAttr, after);
-            if (attr >= 0)
-            {
-                int valueStart = attr + encodedLengthAttr.Length;
-                int valueEnd = IndexOf(span, "\""u8, valueStart);
-                if (valueEnd > valueStart)
-                {
-                    location.EncodedLengthStart = valueStart;
-                    location.EncodedLengthLength = valueEnd - valueStart;
-                }
-            }
 
             int open = IndexOf(span, binaryOpen, tagEnd);
             int empty = IndexOf(span, binaryEmpty, tagEnd);

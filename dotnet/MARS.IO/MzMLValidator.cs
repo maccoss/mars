@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -19,8 +20,13 @@ public sealed class IndexValidationResult
 
     public int ChromatogramOffsets { get; init; }
 
-    /// <summary>Offsets that do not land on the element they claim to.</summary>
+    /// <summary>Offsets that do not land on the element they claim to, indexListOffset
+    /// included.</summary>
     public List<string> BadOffsets { get; init; } = new();
+
+    /// <summary>The entries of <see cref="BadOffsets"/> that belong to a spectrum or a
+    /// chromatogram: the ones a reader going through the index would act on.</summary>
+    public List<string> BadEntryOffsets { get; init; } = new();
 
     public bool ChecksumPresent { get; init; }
 
@@ -36,11 +42,14 @@ public sealed class IndexValidationResult
 public static class MzMLValidator
 {
     /// <summary>
-    /// Verifies that every recorded index offset lands on the start tag of the element it
-    /// names, and that the SHA-1 fileChecksum matches.
+    /// Verifies that indexListOffset lands on the index list, that every offset in it lands on
+    /// the start tag of the element with the id it names, and that the SHA-1 fileChecksum
+    /// matches.
     /// </summary>
     /// <param name="maxOffsetsChecked">0 checks every offset; a positive value samples evenly.</param>
-    public static IndexValidationResult Validate(string path, int maxOffsetsChecked = 0)
+    /// <param name="checkChecksum">False skips the SHA-1, which reads the whole file, for a
+    /// caller that needs only the offsets. ChecksumValid is then false.</param>
+    public static IndexValidationResult Validate(string path, int maxOffsetsChecked = 0, bool checkChecksum = true)
     {
         var file = new FileInfo(path);
         using FileStream stream = File.OpenRead(path);
@@ -67,7 +76,15 @@ public static class MzMLValidator
         }
 
         var bad = new List<string>();
-        var probe = new byte[64];
+        var badEntries = new List<string>();
+        var probe = new byte[2048];
+
+        string atIndexList = ReadText(stream, indexListOffset, probe);
+        if (!atIndexList.StartsWith("<indexList", StringComparison.Ordinal))
+        {
+            bad.Add($"indexListOffset {indexListOffset} lands on \"{Truncate(atIndexList, 24)}\", not <indexList");
+        }
+
         int step = maxOffsetsChecked > 0 && entries.Count > maxOffsetsChecked
             ? entries.Count / maxOffsetsChecked
             : 1;
@@ -77,23 +94,27 @@ public static class MzMLValidator
             (string name, string id, long offset) = entries[i];
             if (offset < 0 || offset >= file.Length)
             {
-                bad.Add($"{name} '{id}' offset {offset} is outside the file");
+                badEntries.Add($"{name} '{id}' offset {offset} is outside the file");
                 continue;
             }
 
-            stream.Seek(offset, SeekOrigin.Begin);
-            int read = stream.Read(probe, 0, probe.Length);
-            string text = Encoding.UTF8.GetString(probe, 0, read);
+            string text = ReadText(stream, offset, probe);
             string expected = "<" + name;
             if (!text.StartsWith(expected, StringComparison.Ordinal))
             {
-                bad.Add($"{name} '{id}' offset {offset} lands on \"{Truncate(text, 24)}\", not {expected}");
+                badEntries.Add($"{name} '{id}' offset {offset} lands on \"{Truncate(text, 24)}\", not {expected}");
+            }
+            else if (IdOf(text) is string found && found != WebUtility.HtmlDecode(id))
+            {
+                // An index left over from before the file was changed can land on a start tag
+                // by chance, and on the wrong spectrum.
+                badEntries.Add($"{name} '{id}' offset {offset} lands on '{found}'");
             }
         }
 
         bool checksumPresent = recordedChecksum.Length > 0;
         string computed = string.Empty;
-        if (checksumPresent)
+        if (checksumPresent && checkChecksum)
         {
             computed = ComputeChecksum(stream, checksumTagOffset);
         }
@@ -103,13 +124,35 @@ public static class MzMLValidator
             IsIndexed = true,
             SpectrumOffsets = spectrumCount,
             ChromatogramOffsets = chromatogramCount,
-            BadOffsets = bad,
+            BadOffsets = [.. bad, .. badEntries],
+            BadEntryOffsets = badEntries,
             ChecksumPresent = checksumPresent,
             ChecksumValid = checksumPresent &&
                             string.Equals(computed, recordedChecksum, StringComparison.OrdinalIgnoreCase),
             RecordedChecksum = recordedChecksum,
             ComputedChecksum = computed,
         };
+    }
+
+    private static string ReadText(FileStream stream, long offset, byte[] probe)
+    {
+        stream.Seek(offset, SeekOrigin.Begin);
+        int read = stream.Read(probe, 0, probe.Length);
+        return Encoding.UTF8.GetString(probe, 0, read);
+    }
+
+    /// <summary>The id attribute of the start tag the text opens with, or null if it has none.</summary>
+    private static string? IdOf(string text)
+    {
+        int end = text.IndexOf('>');
+        if (end < 0) end = text.Length;
+
+        int at = text.IndexOf(" id=\"", 0, end, StringComparison.Ordinal);
+        if (at < 0) return null;
+
+        int start = at + " id=\"".Length;
+        int close = text.IndexOf('"', start);
+        return close < 0 ? null : WebUtility.HtmlDecode(text[start..close]);
     }
 
     /// <summary>
@@ -217,9 +260,13 @@ public static class MzMLValidator
         string currentName = string.Empty;
         int cursor = 0;
 
+        // Looked for again only once passed. There are two of these in a file and an offset per
+        // spectrum, so searching ahead for the next one at every offset reads the rest of the
+        // index each time - over a minute on a 98,000-spectrum run.
+        int indexAt = indexXml.IndexOf("<index name=\"", StringComparison.Ordinal);
+
         while (true)
         {
-            int indexAt = indexXml.IndexOf("<index name=\"", cursor, StringComparison.Ordinal);
             int offsetAt = indexXml.IndexOf("<offset idRef=\"", cursor, StringComparison.Ordinal);
 
             if (indexAt >= 0 && (offsetAt < 0 || indexAt < offsetAt))
@@ -229,6 +276,7 @@ public static class MzMLValidator
                 if (end < 0) break;
                 currentName = indexXml[start..end];
                 cursor = end;
+                indexAt = indexXml.IndexOf("<index name=\"", cursor, StringComparison.Ordinal);
                 continue;
             }
 

@@ -96,6 +96,7 @@ public static class ApplyCommand
         // than silently ignored. RejectUnknown only knows an option is real because something
         // asked for it.
         args.RejectUnknown();
+        PwizOutput.RequireAvailable(outputFormat);
 
         MzCalibrator calibrator = MarsModelIo.Load(modelPath);
         Log.Info($"Loaded model from {modelPath}");

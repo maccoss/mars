@@ -1,5 +1,5 @@
 // Copyright (c) University of Washington 2026. Licensed under the MIT License.
-// Passthrough mzML reader and writer.
+// Streaming mzML reader.
 
 using System;
 using System.Collections.Generic;
@@ -21,18 +21,14 @@ public sealed class MzMLFileInfo
     public required double? AcquisitionStartTime { get; init; }
 
     /// <summary>
-    /// Byte offset where the copied content stops: the start of the existing indexList, or
-    /// the end of the mzML element for an unindexed file. Everything before it is preserved
-    /// byte for byte; everything after it is regenerated.
+    /// Byte offset where the content stops: the start of the indexList, or the end of the mzML
+    /// element for an unindexed file. There are no spectra past it.
     /// </summary>
     public required long ContentCutOffset { get; init; }
 
     public required bool WasIndexed { get; init; }
 
-    /// <summary>
-    /// True when the root element is indexedmzML. A plain mzML has nowhere to put an index,
-    /// so MARS copies it through unindexed rather than producing invalid XML.
-    /// </summary>
+    /// <summary>True when the root element is indexedmzML rather than a plain mzML.</summary>
     public required bool IsIndexedMzML { get; init; }
 
     /// <summary>
@@ -54,7 +50,7 @@ public static class MzMLFile
     private const int TailProbeBytes = 64 * 1024;
 
     /// <summary>
-    /// Reads the run header and locates where the regenerated trailer begins, without
+    /// Reads the run header and locates where the content ends, without
     /// scanning the body.
     /// </summary>
     public static MzMLFileInfo Inspect(string path)
@@ -223,7 +219,7 @@ public static class MzMLFile
     }
 
     /// <summary>
-    /// Finds where the preserved content ends. An indexed file records the offset of its own
+    /// Finds where the content ends. An indexed file records the offset of its own
     /// indexList in the trailer, so this costs one small read rather than a scan.
     /// </summary>
     private static (long Cut, bool Indexed) FindContentCut(string path, long fileLength)
@@ -255,7 +251,7 @@ public static class MzMLFile
         }
 
         // Unindexed, or the recorded offset does not point at an indexList. Fall back to the
-        // end of the mzML element and write an index the file did not previously have.
+        // end of the mzML element.
         const string mzmlClose = "</mzML>";
         int closeAt = text.LastIndexOf(mzmlClose, StringComparison.Ordinal);
         if (closeAt < 0)
@@ -268,7 +264,7 @@ public static class MzMLFile
     /// <summary>
     /// Confirms the recorded offset really points at an indexList and returns the offset of
     /// its opening angle bracket. Some writers record the start of the indentation rather
-    /// than the tag, so leading whitespace is skipped and kept in the preserved content.
+    /// than the tag, so leading whitespace is skipped.
     /// Returns -1 when there is no indexList there.
     /// </summary>
     private static long FindIndexListAt(string path, long offset)

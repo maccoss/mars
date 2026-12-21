@@ -14,7 +14,7 @@
 | Document | What it covers |
 |---|---|
 | [model.md](model.md) | The gradient boosted trees: objective, histogram splits, hyperparameters, intensity weighting, determinism, importance, and the model file format. |
-| [mzml-passthrough.md](mzml-passthrough.md) | How MARS writes mzML without disturbing anything it did not mean to change. |
+| [mzml-output.md](mzml-output.md) | What MARS changes in a file, what it records about having done so, and how to check the result. |
 | [architecture.md](architecture.md) | A map of the code: projects, data flow, the managed SQLite reader, dependencies, and where to change things. |
 
 ## Provenance
@@ -35,9 +35,10 @@ anything. On a well-calibrated instrument there is often nothing worth removing,
 leaving the files alone is the right answer. See [qc-report.md](qc-report.md).
 
 **What does MARS change in my file?**
-The m/z arrays of MS2 spectra it corrected, and nothing else. Intensities, chromatograms and
-metadata are untouched, and the bytes MARS did not mean to change are the input's own bytes.
-See [mzml-passthrough.md](mzml-passthrough.md) and
+The m/z arrays of the MS2 spectra it corrected, and the base peak and m/z range terms that
+restate them. It also records itself, its version and the calibration step in the file's
+processing history. Intensities, chromatograms and scan metadata are untouched.
+See [mzml-output.md](mzml-output.md) and
 [algorithm.md](algorithm.md#step-4-correction).
 
 **How much improvement should I expect?**
@@ -66,7 +67,7 @@ Python defects are deliberately not reproduced. See [python-parity.md](python-pa
 and [model.md](model.md#how-close-is-this-to-xgboost).
 
 **Something looks wrong with a corrected file.**
-Run `mars verify` on the *input*. It round-trips the file with a null correction and checks
+Run `mars verify` on the *input*. It writes the file back uncorrected and checks
 the index, checksum and decoded arrays. If that fails, the problem is file handling rather
 than the model, and nothing else is worth investigating first.
 

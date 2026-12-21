@@ -53,20 +53,6 @@ public class PwizOutputTest
         }
     }
 
-    /// <summary>
-    /// Splicing means copying the input and replacing the ranges that changed, so it needs an
-    /// mzML to copy. An mzML input can be spliced; a vendor file has nothing to splice into
-    /// and its mzML has to be built like any other format.
-    /// </summary>
-    [Theory]
-    [InlineData("run.mzML", true)]
-    [InlineData("RUN.MZML", true)]
-    [InlineData("run.raw", false)]
-    [InlineData("run.wiff2", false)]
-    [InlineData("run.d", false)]
-    public void OnlyAnMzMLInputCanBeSpliced(string path, bool expected) =>
-        Assert.Equal(expected, SpectrumSources.CanSplice(path));
-
     /// <summary>Every format MARS knows the name of is recognized, so Open can explain itself.</summary>
     [Theory]
     [InlineData("run.mzML")]
@@ -143,14 +129,23 @@ public class PwizOutputTest
     }
 
     /// <summary>
-    /// mzML is always available; the rest depend on whether this build found pwiz-sharp. A
-    /// build without it must still write mzML, which is what MARS has always done.
+    /// Every format is pwiz's, mzML included. A build without it has to say so before any work
+    /// rather than train for an hour and then fail to write.
     /// </summary>
     [Fact]
-    public void MzMLIsSupportedWithOrWithoutPwiz()
+    public void ABuildWithoutPwizRefusesToWriteUpFront()
     {
-        Assert.Contains(MarsOutputFormat.MzML, PwizOutput.Supported);
-        if (!PwizOutput.Available) Assert.Single(PwizOutput.Supported);
+        Assert.Equal(PwizOutput.Available, PwizOutput.Supported.Contains(MarsOutputFormat.MzML));
+
+        if (PwizOutput.Available)
+        {
+            PwizOutput.RequireAvailable(MarsOutputFormat.MzML);
+            return;
+        }
+
+        var error = Assert.Throws<NotSupportedException>(
+            () => PwizOutput.RequireAvailable(MarsOutputFormat.MzML));
+        Assert.Contains("-p:PwizDir", error.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

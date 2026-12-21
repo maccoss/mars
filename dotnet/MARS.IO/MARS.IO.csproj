@@ -3,7 +3,7 @@
   <PropertyGroup>
     <RootNamespace>MARS.IO</RootNamespace>
     <AssemblyName>MARS.IO</AssemblyName>
-    <Description>mzML passthrough reader/writer and spectral library readers for MARS.</Description>
+    <Description>mzML reader and spectral library readers for MARS.</Description>
   </PropertyGroup>
 
   <ItemGroup>

@@ -1,16 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    MARS's bridge to pwiz-sharp, the .NET 10 port of the ProteoWizard core
-    (ProteoWizard/pwiz PR #4619). It buys output formats MARS has no writer for - mzXML and
-    mzMLb today - and puts the format code with the people who maintain the format.
+    MARS's bridge to ProteoWizard: the vendor readers, and every writer. MARS writes no format
+    itself, so that the format code is the code its maintainers ship.
 
-    The reference is OPTIONAL and points at an external checkout, because pwiz-sharp has no
-    package feed and is far too large to vendor the way third_party/Osprey.ML is. When the
-    checkout is absent this project still compiles: MARS_NO_PWIZ drops the backend and
-    PwizOutput reports itself unavailable, so a plain `dotnet build` with no pwiz anywhere
-    keeps working and MARS keeps writing mzML through its own byte-splice writer. That is the
-    same shape pwiz's own vendor projects use for their SDKs (NO_VENDOR_SUPPORT).
+    It points at an external checkout, because ProteoWizard has no package feed and is far too
+    large to vendor the way third_party/Osprey.ML is. Without one the project still compiles -
+    MARS_NO_PWIZ drops the backend - so the cross-platform CI build can check everything else,
+    but the result can neither open a vendor file nor write a corrected one.
 
     Point it somewhere else with:
 
@@ -19,7 +16,7 @@
   <PropertyGroup>
     <RootNamespace>MARS.Pwiz</RootNamespace>
     <AssemblyName>MARS.Pwiz</AssemblyName>
-    <Description>Reads vendor formats and writes non-mzML formats, through pwiz-sharp.</Description>
+    <Description>Reads vendor formats and writes corrected files, through ProteoWizard.</Description>
 
   </PropertyGroup>
 
@@ -63,6 +60,8 @@
 
   <ItemGroup Condition="'$(PwizAvailable)' != 'true'">
     <Compile Remove="MarsSpectrumList.cs" />
+    <Compile Remove="PrecursorWindow.cs" />
+    <Compile Remove="Provenance.cs" />
     <Compile Remove="PwizWriteBackend.cs" />
     <Compile Remove="PwizSpectrumSource.cs" />
     <Compile Remove="VendorReaders.cs" />
@@ -185,7 +184,7 @@
              Text="MARS.Pwiz: building against ProteoWizard at $(PwizDir)" />
     <Message Condition="'$(PwizAvailable)' != 'true'"
              Importance="normal"
-             Text="MARS.Pwiz: no ProteoWizard at $(PwizDir); mzML output only. Set -p:PwizDir to enable mzXML and mzMLb." />
+             Text="MARS.Pwiz: no ProteoWizard at $(PwizDir); this build cannot write corrected files. Set -p:PwizDir." />
   </Target>
 
 </Project>

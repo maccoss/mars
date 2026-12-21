@@ -60,8 +60,10 @@ the old `pwiz-sharp/` draft branch is gone. `dotnet/pwiz-sharp.json` pins the co
 why MARS targets `net10.0`: reference compatibility is forward-only.
 
 Build with it. A MARS without pwiz is not a configuration anyone uses: it cannot open a
-`.raw`, so it cannot read the data or its temperatures. `MARS_NO_PWIZ` still lets the code
-compile without a checkout, and the plain CI matrix still builds that way, but do not design
+`.raw`, so it cannot read the data or its temperatures, and it cannot write a corrected file,
+since pwiz writes every output format. `MARS_NO_PWIZ` still lets the code
+compile without a checkout, and the plain CI matrix still builds that way (tests that write a
+file return early there; the vendor job runs them), but do not design
 or scope a feature around it, or describe pwiz as optional.
 
 ```
@@ -123,7 +125,7 @@ authoritative process; the short version:
 ## Documentation
 
 *   `docs/` is the detailed documentation: the algorithm, the model and training, library
-    guidance, the mzML passthrough contract, the parity harness, and the port
+    guidance, the mzML output contract, the parity harness, and the port
     specification. Update these when behaviour changes, not just the code comments.
 *   `README.md` is what a new user reads first. `README-python.md` documents the Python
     implementation that was removed, and says where to find it; leave it as a signpost rather

@@ -54,8 +54,8 @@ peak in the file.
 ```
 
 MARS makes **two passes** over each file. The first reads spectra, matches fragments and
-builds training rows. The second re-reads the file and splices corrected m/z arrays into a
-byte-for-byte copy of the original. Neither pass holds the file in memory; a 4.9 GB Astral
+builds training rows. The second re-reads the file, corrects the m/z arrays and writes
+the result through ProteoWizard. Neither pass holds the file in memory; a 4.9 GB Astral
 run streams in the same working set as a 1.2 GB Stellar one.
 
 ## Step 1: Fragment matching
@@ -485,7 +485,7 @@ Equivalence is defined on decoded values, which is what any consumer actually re
 - [model.md](model.md) - the gradient boosted trees in depth, and the model file format
 - [spectral-libraries.md](spectral-libraries.md) - the four library sources and their quirks
 - [qc-report.md](qc-report.md) - how to read the figures MARS writes
-- [mzml-passthrough.md](mzml-passthrough.md) - how the output file is written
+- [mzml-output.md](mzml-output.md) - how the output file is written
 - [cli-reference.md](cli-reference.md) - every command and option
 - [architecture.md](architecture.md) - a map of the code
 - [python-parity.md](python-parity.md) - how this is checked against the Python implementation

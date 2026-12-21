@@ -165,8 +165,8 @@ public static class Program
                           recalibrated mzML files.
               apply       Apply a previously trained model to more files.
               qc          Report current mass accuracy without training or writing.
-              verify      Round-trip a file through the passthrough writer with a null
-                          correction, then check the index, checksum and decoded arrays.
+              verify      Write a file back uncorrected, then check the index, checksum
+                          and decoded arrays.
               compare     Compare two mzML files on decoded m/z and intensity values.
 
             Run 'mars <command> --help' for the options of a command.

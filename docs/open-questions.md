@@ -241,7 +241,7 @@ files identical), with the remaining differences documented as mostly not port d
 
 ### The writer, measured
 
-MARS's output guarantee is the [byte-splice passthrough](mzml-passthrough.md), and reading
+MARS's output guarantee was the [byte-splice passthrough](mzml-output.md#why-it-used-to-be-different), and reading
 RAW removes the input that splice is made against. The concern that motivated the splice was
 serializer damage: two round-trips in the Python implementation produced valid mzML that broke
 DIA-NN and SeeMS. That concern does **not** transfer to pwiz. Those round-trips were psims and
@@ -309,8 +309,10 @@ Staging, smallest dependency first:
 2. **Parallelize the write**, to close the throughput gap against the splice.
 3. **RAW input**, which adds the vendor chain and its Windows-only transitive DLL.
 
-Keep the byte-splice path for mzML in and mzML out until 2 lands, then decide whether to
-retire it on the evidence rather than in advance.
+**Done, after 26.7.0.** The byte-splice writer is gone and pwiz writes every format; see
+[mzml-output.md](mzml-output.md). Of step 2, scoring the model is parallel and compression is not:
+it happens inside pwiz's writer, one array at a time, and is most of what is left. Closing that gap
+means a change in pwiz.
 
 Reproduce with the probes under `scratchpad/` - `rawprobe` for the reader, `pwizwrite` for the
 wrapper and writer.

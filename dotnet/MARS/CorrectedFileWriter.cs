@@ -12,27 +12,16 @@ namespace MARS.Cli;
 /// Writes one corrected file, in whichever format was asked for.
 /// </summary>
 /// <remarks>
-/// Two writers sit behind this, and which one runs is decided by the format alone.
-/// <list type="bullet">
-/// <item>
-/// <description>
-/// <b>mzML</b> goes through MARS's own writer, which splices corrected bytes into a copy of
-/// the input. Everything MARS did not change is identical to the input by construction rather
-/// than by care - see docs/mzml-passthrough.md for why that matters and what broke without
-/// it. This is the default and stays the default.
-/// </description>
-/// </item>
-/// <item>
-/// <description>
-/// <b>Everything else</b> goes through pwiz-sharp, because there is no input of that format
-/// to splice into: the file has to be built. That also puts the format code with the people
-/// who maintain the format.
-/// </description>
-/// </item>
-/// </list>
-/// Both paths run the same <see cref="SpectrumCorrector"/> over the same values, which is
-/// checked rather than assumed - writing a file both ways and diffing with <c>mars compare</c>
-/// finds no difference across 82 million peaks.
+/// <para>
+/// Every format is written by ProteoWizard's own writers, mzML included, so the format code is
+/// the code its maintainers ship. MARS supplies the corrected m/z values and the record of
+/// having corrected them; see <c>MARS.Pwiz.Provenance</c>.
+/// </para>
+/// <para>
+/// Up to 26.7.0 an mzML made from an mzML came from a writer of MARS's own, which copied the
+/// input and replaced the bytes that changed. It carried the input's header across as it was,
+/// so nothing in the output said MARS had touched it. See docs/mzml-output.md.
+/// </para>
 /// </remarks>
 internal static class CorrectedFileWriter
 {
@@ -46,22 +35,6 @@ internal static class CorrectedFileWriter
         int threads)
     {
         Log.Info($"Writing: {Path.GetFileName(outputPath)}");
-
-        // Splice only when there is something to splice into. An mzML input can be copied and
-        // patched; a vendor file cannot, so its mzML has to be built like any other format.
-        if (format == MarsOutputFormat.MzML && source is MzMLSpectrumSource mzml)
-        {
-            MzMLWriteResult spliced = MzMLWriter.Write(
-                mzml.Info,
-                outputPath,
-                () => new CalibratingTransform(calibrator, correctionOptions, temperatures),
-                new MzMLWriteOptions { MaxDegreeOfParallelism = threads },
-                Log.Warn);
-
-            Report(spliced.SpectraCorrected, spliced.SpectraSeen, spliced.OutputLength,
-                   spliced.MonotonicityFixes, correctionOptions);
-            return;
-        }
 
         PwizWriteResult written = PwizOutput.Write(new PwizWriteRequest
         {
@@ -114,14 +87,6 @@ internal static class CorrectedFileWriter
         {
             throw new FormatException(
                 $"--output-format expects mzML, mzXML, mzMLb or mgf, got '{requested}'.");
-        }
-
-        if (format != MarsOutputFormat.MzML && !PwizOutput.Available)
-        {
-            throw new NotSupportedException(
-                $"This build of MARS cannot write {PwizOutput.Name(format)}: it was built "
-                + "without a pwiz-sharp checkout. Rebuild with "
-                + "-p:PwizSharpDir=<path>/pwiz/pwiz-sharp, or write mzML.");
         }
 
         if (PwizOutput.LossWarning(format) is string warning) Log.Warn(warning);

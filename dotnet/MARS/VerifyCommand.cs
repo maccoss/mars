@@ -1,12 +1,13 @@
 // Copyright (c) University of Washington 2026. Licensed under the MIT License.
-// The passthrough acceptance gate: a null correction must round-trip a file with
-// bit-identical decoded arrays, a valid index and a valid checksum.
+// The output acceptance gate: written back uncorrected, a file must keep bit-identical
+// decoded arrays and come out with a valid index and a valid checksum.
 
 using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using MARS.IO;
+using MARS.Pwiz;
 
 namespace MARS.Cli;
 
@@ -19,9 +20,9 @@ public static class VerifyCommand
             Console.Error.WriteLine("""
                 Usage: mars verify <input.mzML> [options]
 
-                Round-trips a file through the passthrough writer applying a null correction
-                (decode and re-encode every m/z array without changing a value), then checks
-                that the result is equivalent to the input.
+                Reads a file and writes it again through the same writer a corrected file goes
+                through, changing no value, then checks that the result is equivalent to the
+                input.
 
                 This isolates the file-format work from the science. Run it before trusting
                 any calibrated output.
@@ -91,6 +92,7 @@ public static class VerifyCommand
         // than silently ignored. RejectUnknown only knows an option is real because something
         // asked for it.
         args.RejectUnknown();
+        PwizOutput.RequireAvailable(MarsOutputFormat.MzML);
 
         var stopwatch = Stopwatch.StartNew();
         MzMLFileInfo info = MzMLFile.Inspect(inputPath);
@@ -98,14 +100,17 @@ public static class VerifyCommand
         Log.Info($"  {info.Length:N0} bytes, indexed={info.WasIndexed}, indexedmzML={info.IsIndexedMzML}");
         Log.Info($"  acquisition start: {(info.AcquisitionStartTime is double t ? t.ToString("F3", CultureInfo.InvariantCulture) : "not recorded")}");
 
-        MzMLWriteResult write = MzMLWriter.Write(
-            info, outputPath, () => new NullMzTransform(),
-            new MzMLWriteOptions { MaxDegreeOfParallelism = threads },
-            Log.Warn);
+        PwizWriteResult write = PwizOutput.Write(new PwizWriteRequest
+        {
+            InputPath = inputPath,
+            OutputPath = outputPath,
+            Format = MarsOutputFormat.MzML,
+            Encoding = MzMLEncoding.Sniff(inputPath),
+            Threads = threads,
+        });
 
         Log.Info($"Wrote {outputPath}");
-        Log.Info($"  {write.OutputLength:N0} bytes, {write.SpectraSeen:N0} spectra, " +
-                 $"{write.SpectraCorrected:N0} re-encoded, {write.ChromatogramsCopied:N0} chromatograms");
+        Log.Info($"  {write.OutputLength:N0} bytes");
         Log.Info($"  elapsed {stopwatch.Elapsed.TotalSeconds:F1} s");
 
         var failures = 0;
@@ -194,11 +199,11 @@ public static class VerifyCommand
 
         if (failures > 0)
         {
-            Log.Error($"PASSTHROUGH VERIFICATION FAILED ({failures} checks)");
+            Log.Error($"VERIFICATION FAILED ({failures} checks)");
             return Program.ExitOutputValidationFailure;
         }
 
-        Console.Out.WriteLine("passthrough verification passed");
+        Console.Out.WriteLine("verification passed");
         Log.Info($"Total elapsed {stopwatch.Elapsed.TotalSeconds:F1} s");
         return Program.ExitSuccess;
     }

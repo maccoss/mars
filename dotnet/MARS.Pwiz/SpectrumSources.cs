@@ -13,8 +13,7 @@ namespace MARS.Pwiz;
 /// Opens a run, choosing a reader from the file rather than from a flag.
 /// </summary>
 /// <remarks>
-/// mzML goes to MARS's own reader, which is faster and is what the byte-splice writer needs
-/// the byte offsets from. Everything else goes to pwiz. A user should not have to tell MARS
+/// mzML goes to MARS's own reader, which is faster. Everything else goes to pwiz. A user should not have to tell MARS
 /// which of its readers to use when the extension already says.
 /// </remarks>
 public static class SpectrumSources
@@ -98,16 +97,6 @@ public static class SpectrumSources
     /// <summary>True when this path is an mzML, which MARS reads itself.</summary>
     public static bool IsNative(string path) =>
         Array.IndexOf(NativeExtensions, Path.GetExtension(path).ToLowerInvariant()) >= 0;
-
-    /// <summary>
-    /// Whether writing mzML for this input can use the byte-splice writer.
-    /// </summary>
-    /// <remarks>
-    /// Only an mzML input can be spliced, because splicing means copying the input and
-    /// replacing the ranges that changed. A vendor file has no mzML to copy, so its mzML has
-    /// to be built - the guarantee does not apply and cannot be pretended at.
-    /// </remarks>
-    public static bool CanSplice(string path) => IsNative(path);
 
     /// <summary>Opens a run for reading.</summary>
     /// <exception cref="NotSupportedException">

@@ -165,19 +165,7 @@ internal sealed class PwizSpectrumSource : ISpectrumSource
         double injectionMs = scan?.CvParamValueOrDefault(CVID.MS_ion_injection_time, 0.0) ?? 0.0;
         record.InjectionTime = injectionMs > 0 ? injectionMs / 1000.0 : null;
 
-        record.PrecursorMzCenter = 0;
-        record.PrecursorMzLow = 0;
-        record.PrecursorMzHigh = 0;
-        if (spectrum.Precursors.Count > 0)
-        {
-            IsolationWindow window = spectrum.Precursors[0].IsolationWindow;
-            double target = window.CvParamValueOrDefault(CVID.MS_isolation_window_target_m_z, 0.0);
-            double lower = window.CvParamValueOrDefault(CVID.MS_isolation_window_lower_offset, 0.0);
-            double upper = window.CvParamValueOrDefault(CVID.MS_isolation_window_upper_offset, 0.0);
-            record.PrecursorMzCenter = target;
-            record.PrecursorMzLow = target - lower;
-            record.PrecursorMzHigh = target + upper;
-        }
+        PrecursorWindow.Set(record, spectrum);
 
         record.ReportedTic = spectrum.Params.CvParamValueOrDefault(CVID.MS_total_ion_current, 0.0);
 
